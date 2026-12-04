@@ -34,6 +34,7 @@ class RecorderService : Service() {
         const val EXTRA_WIDTH = "w"
         const val EXTRA_HEIGHT = "h"
         const val EXTRA_DPI = "dpi"
+        const val EXTRA_COUNTDOWN = "countdown"
 
         private const val CHANNEL = "recording"
         private const val NOTIF_ID = 1
@@ -51,13 +52,23 @@ class RecorderService : Service() {
     private var pfd: ParcelFileDescriptor? = null
     private var videoUri: Uri? = null
     private val main = Handler(Looper.getMainLooper())
+    private val overlay by lazy { OverlayController(this) }
+    private var startedAtMs = 0L
+    private var starting = false
+    private val ticker = object : Runnable {
+        override fun run() {
+            if (!isRecording) return
+            overlay.setElapsed((System.currentTimeMillis() - startedAtMs) / 1000)
+            main.postDelayed(this, 1000)
+        }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent == null) return START_NOT_STICKY
         when (intent.action) {
-            ACTION_START -> if (!isRecording) start(intent)
+            ACTION_START -> if (!isRecording && !starting) start(intent)
             ACTION_STOP -> stopRecording()
         }
         return START_NOT_STICKY
@@ -71,6 +82,21 @@ class RecorderService : Service() {
         if (mode.usesMic) fgType = fgType or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
         startForeground(NOTIF_ID, buildNotification(), fgType)
 
+        // Nút nổi + đếm ngược để người dùng kịp thoát khỏi app trước khi quay
+        starting = true
+        overlay.show(onStop = { main.post { stopRecording() } })
+        val countdown = intent.getIntExtra(EXTRA_COUNTDOWN, 3).coerceIn(0, 10)
+        scheduleCountdown(countdown) { beginRecording(intent, mode) }
+    }
+
+    private fun scheduleCountdown(n: Int, onDone: () -> Unit) {
+        if (n <= 0) { overlay.setCountdown(0); onDone(); return }
+        overlay.setCountdown(n)
+        main.postDelayed({ scheduleCountdown(n - 1, onDone) }, 1000)
+    }
+
+    private fun beginRecording(intent: Intent, mode: AudioMode) {
+        starting = false
         try {
             val code = intent.getIntExtra(EXTRA_RESULT_CODE, Activity.RESULT_CANCELED)
             @Suppress("DEPRECATION")
@@ -111,6 +137,9 @@ class RecorderService : Service() {
 
             isRecording = true
             lastMessage = null
+            startedAtMs = System.currentTimeMillis()
+            overlay.setCountdown(0)
+            main.postDelayed(ticker, 1000)
             onStateChanged?.invoke()
         } catch (e: Exception) {
             Log.e(TAG, "start failed", e)
@@ -121,6 +150,14 @@ class RecorderService : Service() {
     }
 
     private fun stopRecording() {
+        // Bấm dừng khi vẫn đang đếm ngược (chưa quay) -> huỷ hẳn
+        if (starting && recorder == null) {
+            starting = false
+            main.removeCallbacksAndMessages(null)
+            lastMessage = "Đã huỷ"
+            cleanup(success = false)
+            return
+        }
         if (!isRecording && recorder == null) {
             cleanup(success = false)
             return
@@ -137,6 +174,9 @@ class RecorderService : Service() {
     }
 
     private fun cleanup(success: Boolean) {
+        starting = false
+        main.removeCallbacks(ticker)
+        overlay.hide()
         recorder = null
         try { pfd?.close() } catch (_: Exception) {}
         pfd = null
@@ -192,6 +232,10 @@ class RecorderService : Service() {
         if (recorder != null) {
             try { recorder?.stop() } catch (_: Exception) {}
             cleanup(success = true)
+        } else {
+            // Bị huỷ khi đang đếm ngược: dọn nút nổi để không bị kẹt trên màn hình
+            main.removeCallbacks(ticker)
+            overlay.hide()
         }
         super.onDestroy()
     }

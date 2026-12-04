@@ -6,8 +6,10 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.media.projection.MediaProjectionManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.util.DisplayMetrics
 import android.view.Gravity
 import android.widget.Button
@@ -25,8 +27,10 @@ class MainActivity : Activity() {
     }
 
     private lateinit var radioGroup: RadioGroup
+    private lateinit var countdownGroup: RadioGroup
     private lateinit var button: Button
     private lateinit var status: TextView
+    private var askedOverlay = false
 
     private val modeIds = mapOf(
         AudioMode.NONE to 101,
@@ -34,6 +38,9 @@ class MainActivity : Activity() {
         AudioMode.INTERNAL to 103,
         AudioMode.BOTH to 104,
     )
+
+    // id -> số giây đếm ngược
+    private val countdownIds = mapOf(201 to 3, 202 to 5, 203 to 0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -59,6 +66,20 @@ class MainActivity : Activity() {
         }
         root.addView(radioGroup)
 
+        root.addView(TextView(this).apply {
+            text = "Đếm ngược trước khi quay"
+            textSize = 18f
+            setTextColor(Color.BLACK)
+            setPadding(0, pad, 0, 0)
+        })
+        countdownGroup = RadioGroup(this).apply {
+            addView(RadioButton(context).apply { id = 201; text = "3 giây (kịp thoát ra ngoài)" })
+            addView(RadioButton(context).apply { id = 202; text = "5 giây" })
+            addView(RadioButton(context).apply { id = 203; text = "Không đếm ngược" })
+            check(201)
+        }
+        root.addView(countdownGroup)
+
         button = Button(this).apply {
             textSize = 18f
             setOnClickListener { onButton() }
@@ -75,7 +96,9 @@ class MainActivity : Activity() {
         root.addView(status)
 
         root.addView(TextView(this).apply {
-            text = "\nVideo được lưu vào thư viện: Movies/ScreenRecorder.\n" +
+            text = "\nKhi quay sẽ có nút nổi “● Chạm để dừng” trên màn hình — bấm là dừng ngay, " +
+                "không cần mở lại app nên không quay nhầm thao tác chỉnh app. Có thể giữ và kéo nút đi chỗ khác.\n\n" +
+                "Video được lưu vào thư viện: Movies/ScreenRecorder.\n" +
                 "Lưu ý: một số app (Netflix, ngân hàng…) chặn thu âm thanh/hình ảnh, khi đó sẽ bị im lặng hoặc màn hình đen."
             textSize = 13f
             setTextColor(Color.DKGRAY)
@@ -99,8 +122,9 @@ class MainActivity : Activity() {
         val rec = RecorderService.isRecording
         button.text = if (rec) "■  DỪNG QUAY" else "●  BẮT ĐẦU QUAY"
         for (i in 0 until radioGroup.childCount) radioGroup.getChildAt(i).isEnabled = !rec
+        for (i in 0 until countdownGroup.childCount) countdownGroup.getChildAt(i).isEnabled = !rec
         status.text = when {
-            rec -> "Đang quay… (có thể dừng từ thanh thông báo)"
+            rec -> "Đang quay… (dừng bằng nút nổi trên màn hình hoặc thanh thông báo)"
             RecorderService.lastMessage != null -> RecorderService.lastMessage
             else -> ""
         }
@@ -108,6 +132,9 @@ class MainActivity : Activity() {
 
     private fun selectedMode(): AudioMode =
         modeIds.entries.first { it.value == radioGroup.checkedRadioButtonId }.key
+
+    private fun selectedCountdown(): Int =
+        countdownIds[countdownGroup.checkedRadioButtonId] ?: 3
 
     private fun onButton() {
         if (RecorderService.isRecording) {
@@ -119,7 +146,7 @@ class MainActivity : Activity() {
         if (Build.VERSION.SDK_INT >= 33) needed += Manifest.permission.POST_NOTIFICATIONS
         val missing = needed.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
         if (missing.isNotEmpty()) requestPermissions(missing.toTypedArray(), REQ_PERMS)
-        else askCapture()
+        else ensureOverlayThenCapture()
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -129,6 +156,28 @@ class MainActivity : Activity() {
             checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
         ) {
             Toast.makeText(this, "Cần quyền ghi âm để quay có âm thanh", Toast.LENGTH_LONG).show()
+            return
+        }
+        ensureOverlayThenCapture()
+    }
+
+    /** Nút nổi cần quyền "Hiển thị trên ứng dụng khác". Mở cài đặt lần đầu; nếu người dùng
+     *  không bật thì vẫn cho quay (dừng bằng nút trên thanh thông báo). */
+    private fun ensureOverlayThenCapture() {
+        val canOverlay = Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this)
+        if (!canOverlay && !askedOverlay) {
+            askedOverlay = true
+            Toast.makeText(
+                this,
+                "Bật quyền “Hiển thị trên ứng dụng khác” để có nút dừng nổi, rồi bấm Bắt đầu lại",
+                Toast.LENGTH_LONG
+            ).show()
+            runCatching {
+                startActivity(Intent(
+                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:$packageName")
+                ))
+            }
             return
         }
         askCapture()
@@ -156,6 +205,7 @@ class MainActivity : Activity() {
             .putExtra(RecorderService.EXTRA_WIDTH, w)
             .putExtra(RecorderService.EXTRA_HEIGHT, h)
             .putExtra(RecorderService.EXTRA_DPI, dpi)
+            .putExtra(RecorderService.EXTRA_COUNTDOWN, selectedCountdown())
         startForegroundService(intent)
         // Thu nhỏ app để bắt đầu quay màn hình khác
         moveTaskToBack(true)
