@@ -1,7 +1,6 @@
 package com.example.screenrecorder
 
 import android.content.Context
-import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
@@ -9,21 +8,18 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
-import android.widget.LinearLayout
-import android.widget.TextView
 import kotlin.math.abs
 
 /**
- * Nút nổi hiển thị đè lên mọi màn hình trong lúc quay.
- * - Khi đếm ngược: hiện số 3-2-1.
- * - Khi đang quay: chấm đỏ "REC" + thời lượng; chạm để DỪNG; giữ kéo để di chuyển.
- * Nhờ vậy người dùng không phải mở lại app (tránh quay nhầm thao tác chỉnh app).
+ * Nút nổi tối giản: một chấm tròn trắng trong suốt (kiểu "crystal") đè lên mọi màn hình.
+ * - Lúc đếm ngược: mờ đi, chưa bấm được.
+ * - Lúc đang quay: rõ hơn; chạm để DỪNG, giữ rồi kéo để di chuyển.
+ * Không màu đỏ, không chữ, không số — gọn gàng.
  */
 class OverlayController(private val context: Context) {
 
     private val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-    private var view: LinearLayout? = null
-    private var label: TextView? = null
+    private var dot: View? = null
     private var params: WindowManager.LayoutParams? = null
     private var onStop: (() -> Unit)? = null
     private var stoppable = false
@@ -31,102 +27,89 @@ class OverlayController(private val context: Context) {
     fun isSupported(): Boolean =
         Build.VERSION.SDK_INT < 23 || android.provider.Settings.canDrawOverlays(context)
 
-    /** Tạo nút nổi (gọi trên main thread). */
     fun show(onStop: () -> Unit) {
-        if (view != null || !isSupported()) return
+        if (dot != null || !isSupported()) return
         this.onStop = onStop
 
         val dp = context.resources.displayMetrics.density
-        val root = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding((14 * dp).toInt(), (10 * dp).toInt(), (14 * dp).toInt(), (10 * dp).toInt())
+        val size = (58 * dp).toInt()
+
+        val circle = View(context).apply {
             background = GradientDrawable().apply {
-                cornerRadius = 28 * dp
-                setColor(Color.parseColor("#CC000000"))
+                shape = GradientDrawable.OVAL
+                // Trắng mờ như thủy tinh + viền sáng nhẹ
+                setColor(0xD9FFFFFF.toInt())
+                setStroke((1.5f * dp).toInt(), 0x59FFFFFF)
             }
+            alpha = 0.35f
+            elevation = 6 * dp
         }
-        val dot = TextView(context).apply {
-            text = "●"
-            setTextColor(Color.parseColor("#FF3B30"))
-            textSize = 16f
-        }
-        val text = TextView(context).apply {
-            setTextColor(Color.WHITE)
-            textSize = 15f
-            setPadding((8 * dp).toInt(), 0, 0, 0)
-        }
-        root.addView(dot)
-        root.addView(text)
-        label = text
 
         val type = if (Build.VERSION.SDK_INT >= 26)
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
         else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE
 
         val lp = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            type,
+            size, size, type,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.TOP or Gravity.START
+            gravity = Gravity.TOP or Gravity.END
             x = (16 * dp).toInt()
             y = (120 * dp).toInt()
         }
         params = lp
 
-        // Chạm để dừng, giữ kéo để di chuyển
         var downX = 0f; var downY = 0f; var startX = 0; var startY = 0; var moved = false
-        root.setOnTouchListener { v, e ->
+        circle.setOnTouchListener { v, e ->
             when (e.action) {
                 MotionEvent.ACTION_DOWN -> {
-                    downX = e.rawX; downY = e.rawY
-                    startX = lp.x; startY = lp.y; moved = false
+                    downX = e.rawX; downY = e.rawY; startX = lp.x; startY = lp.y; moved = false
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    val dx = (e.rawX - downX).toInt(); val dy = (e.rawY - downY).toInt()
-                    if (abs(dx) > 10 || abs(dy) > 10) moved = true
-                    lp.x = startX + dx; lp.y = startY + dy
+                    // gravity END: tăng x = sang trái
+                    val dx = (downX - e.rawX).toInt(); val dy = (e.rawY - downY).toInt()
+                    if (abs(e.rawX - downX) > 12 || abs(dy) > 12) moved = true
+                    lp.x = (startX + dx).coerceAtLeast(0)
+                    lp.y = (startY + dy).coerceAtLeast(0)
                     runCatching { wm.updateViewLayout(v, lp) }
                     true
                 }
                 MotionEvent.ACTION_UP -> {
-                    if (!moved && stoppable) this.onStop?.invoke()
+                    if (!moved && stoppable) {
+                        v.animate().scaleX(0.85f).scaleY(0.85f).setDuration(80).withEndAction {
+                            v.animate().scaleX(1f).scaleY(1f).setDuration(80).start()
+                            this.onStop?.invoke()
+                        }.start()
+                    }
                     true
                 }
                 else -> false
             }
         }
 
-        view = root
-        runCatching { wm.addView(root, lp) }
-        setCountdown(0)
+        dot = circle
+        runCatching { wm.addView(circle, lp) }
     }
 
-    /** n>0: hiển thị đếm ngược, chưa cho dừng. n==0: chuyển sang trạng thái đang quay. */
+    /** n>0: đang đếm ngược (mờ, chưa bấm được). n==0: đang quay (rõ, chạm để dừng). */
     fun setCountdown(n: Int) {
-        val l = label ?: return
+        val d = dot ?: return
         if (n > 0) {
             stoppable = false
-            l.text = "Bắt đầu sau $n…"
+            d.animate().alpha(0.35f).setDuration(200).start()
         } else {
             stoppable = true
-            l.text = "00:00  ·  Chạm để dừng"
+            d.animate().alpha(0.92f).setDuration(200).start()
         }
     }
 
-    /** Cập nhật thời lượng đang quay (giây). */
-    fun setElapsed(sec: Long) {
-        if (!stoppable) return
-        val mm = sec / 60; val ss = sec % 60
-        label?.text = String.format("%02d:%02d  ·  Chạm để dừng", mm, ss)
-    }
+    /** Giữ chữ ký cũ cho Service gọi — nút tối giản nên không hiển thị thời lượng. */
+    fun setElapsed(sec: Long) { /* no-op */ }
 
     fun hide() {
-        view?.let { v -> runCatching { wm.removeView(v) } }
-        view = null; label = null; params = null; onStop = null; stoppable = false
+        dot?.let { v -> runCatching { wm.removeView(v) } }
+        dot = null; params = null; onStop = null; stoppable = false
     }
 }

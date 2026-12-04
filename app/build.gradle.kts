@@ -11,14 +11,14 @@ android {
         applicationId = "com.example.screenrecorder"
         minSdk = 29          // Android 10+ (cần để thu âm thanh trong máy)
         targetSdk = 34
-        versionCode = 2
-        versionName = "2.0"
+        versionCode = 4
+        versionName = "2.2"
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
-            // Ký bằng khóa debug để APK release cài được ngay
+            // Ký bằng khóa debug tạm để APK cài được ngay
             signingConfig = signingConfigs.getByName("debug")
         }
     }
