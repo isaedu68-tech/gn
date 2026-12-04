@@ -4,6 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
 
 /**
  * Lấy việc làm từ NHIỀU nguồn công khai (mỗi nguồn là một API/feed JSON mở, hợp lệ).
@@ -13,17 +14,32 @@ object JobRepository {
 
     data class Source(val name: String, val fetch: () -> List<Job>)
 
-    private val sources = listOf(
+    private val remoteSources = listOf(
         Source("RemoteOK") { remoteOk() },
         Source("Remotive") { remotive() },
         Source("Arbeitnow") { arbeitnow() },
         Source("Jobicy") { jobicy() },
     )
 
-    /** Gọi tuần tự tất cả nguồn, gộp lại, bỏ trùng theo tiêu đề+công ty. */
-    fun fetchAll(onProgress: (String) -> Unit = {}): List<Job> {
+    /**
+     * Gộp các nguồn. Nếu có [careerjetAffid] thì thêm nguồn Việt Nam (Careerjet),
+     * dùng [cvKeywords] làm từ khoá tìm để ra tin VN sát hơn.
+     */
+    fun fetchAll(
+        cvKeywords: List<String> = emptyList(),
+        careerjetAffid: String = "",
+        onProgress: (String) -> Unit = {},
+    ): List<Job> {
         val all = ArrayList<Job>()
-        for (s in sources) {
+
+        if (careerjetAffid.isNotBlank()) {
+            try {
+                onProgress("Đang lấy việc Việt Nam (Careerjet)…")
+                all.addAll(careerjet(careerjetAffid, cvKeywords))
+            } catch (_: Exception) { /* bỏ qua nếu lỗi */ }
+        }
+
+        for (s in remoteSources) {
             try {
                 onProgress("Đang lấy từ ${s.name}…")
                 all.addAll(s.fetch())
@@ -31,6 +47,37 @@ object JobRepository {
         }
         val seen = HashSet<String>()
         return all.filter { seen.add((it.title + "|" + it.company).lowercase()) }
+    }
+
+    private fun publicIp(): String = try {
+        JSONObject(get("https://api.ipify.org?format=json")).optString("ip").ifBlank { "203.0.113.1" }
+    } catch (_: Exception) { "203.0.113.1" }
+
+    /** Nguồn việc Việt Nam qua Careerjet (locale vi_VN). Cần affiliate ID miễn phí của người dùng. */
+    private fun careerjet(affid: String, cvKeywords: List<String>): List<Job> {
+        val kw = cvKeywords.take(3).joinToString(" ")
+        val enc = { s: String -> URLEncoder.encode(s, "UTF-8") }
+        val url = "https://search.api.careerjet.net/v4/query?" +
+            "locale_code=vi_VN&location=${enc("Việt Nam")}&keywords=${enc(kw)}" +
+            "&affid=${enc(affid)}&user_ip=${enc(publicIp())}&user_agent=${enc("JobFit-Android/1.0")}" +
+            "&pagesize=50&page=1&contenttype=application/json"
+        val root = JSONObject(get(url))
+        val jobs = root.optJSONArray("jobs") ?: return emptyList()
+        val out = ArrayList<Job>()
+        for (i in 0 until jobs.length()) {
+            val o = jobs.optJSONObject(i) ?: continue
+            out.add(Job(
+                title = o.optString("title"),
+                company = o.optString("company"),
+                location = o.optString("locations").ifBlank { "Việt Nam" },
+                description = stripHtml(o.optString("description")),
+                tags = emptyList(),
+                url = o.optString("url"),
+                source = "Careerjet VN",
+                applyEmail = null,
+            ))
+        }
+        return out
     }
 
     // ---------- HTTP ----------

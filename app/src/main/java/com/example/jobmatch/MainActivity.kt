@@ -35,6 +35,7 @@ class MainActivity : Activity() {
 
     private lateinit var nameInput: EditText
     private lateinit var cvInput: EditText
+    private lateinit var affidInput: EditText
     private lateinit var skillsBox: TextView
     private lateinit var status: TextView
     private lateinit var results: LinearLayout
@@ -100,6 +101,27 @@ class MainActivity : Activity() {
         card.addView(skillsBox)
         root.addView(card, cardLP())
 
+        // Nguồn việc Việt Nam (tuỳ chọn, cần affiliate ID miễn phí của Careerjet)
+        val vnCard = card()
+        vnCard.addView(sub("Nguồn việc Việt Nam (tuỳ chọn)"))
+        affidInput = EditText(this).apply {
+            hint = "Careerjet affiliate ID"
+            setTextColor(TEXT); setHintTextColor(MUTED); textSize = 15f
+            inputType = InputType.TYPE_CLASS_TEXT
+            background = boxBg(); setPadding(dp(12), dp(8), dp(12), dp(8))
+        }
+        vnCard.addView(affidInput, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        vnCard.addView(TextView(this).apply {
+            text = "Lấy ID miễn phí tại careerjet.com/partners rồi dán vào đây để có thêm việc ở Việt Nam. Bỏ trống thì chỉ hiện việc remote/quốc tế."
+            textSize = 12f; setTextColor(MUTED); setPadding(0, dp(8), 0, 0)
+            setLineSpacing(dp(2).toFloat(), 1f)
+        })
+        root.addView(vnCard, cardLP())
+
+        // Khôi phục affiliate ID đã lưu
+        affidInput.setText(getSharedPreferences("jobfit", MODE_PRIVATE).getString("affid", "") ?: "")
+
         root.addView(pill("Tìm việc phù hợp") { search() }.also {
             (it.layoutParams as? LinearLayout.LayoutParams)?.let { lp -> lp.topMargin = dp(16); lp.height = dp(52) }
         })
@@ -160,10 +182,12 @@ class MainActivity : Activity() {
     private fun search() {
         if (cvKeywords.isEmpty()) analyze()
         if (cvKeywords.isEmpty()) return
+        val affid = affidInput.text.toString().trim()
+        getSharedPreferences("jobfit", MODE_PRIVATE).edit().putString("affid", affid).apply()
         results.removeAllViews()
         status.text = "Đang tải việc làm…"
         io.execute {
-            val jobs = JobRepository.fetchAll { msg -> runOnUiThread { status.text = msg } }
+            val jobs = JobRepository.fetchAll(cvKeywords, affid) { msg -> runOnUiThread { status.text = msg } }
             val ranked = Matcher.rank(cvKeywords, jobs).take(40)
             runOnUiThread {
                 status.text = if (ranked.isEmpty())
