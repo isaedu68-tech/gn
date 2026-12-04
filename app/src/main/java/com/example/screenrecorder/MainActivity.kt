@@ -24,12 +24,16 @@ class MainActivity : Activity() {
     companion object {
         private const val REQ_PERMS = 1
         private const val REQ_CAPTURE = 2
+        private const val REQ_CAM_PERMS = 3
     }
 
     private lateinit var radioGroup: RadioGroup
     private lateinit var countdownGroup: RadioGroup
     private lateinit var button: Button
     private lateinit var status: TextView
+    private lateinit var camFacingGroup: RadioGroup
+    private lateinit var camMicGroup: RadioGroup
+    private lateinit var camButton: Button
     private var askedOverlay = false
 
     private val modeIds = mapOf(
@@ -95,17 +99,48 @@ class MainActivity : Activity() {
         }
         root.addView(status)
 
+        // ---------------- Quay CAMERA ----------------
+        root.addView(TextView(this).apply {
+            text = "\n— — — — —\n\nQuay camera (màn hình tắt vẫn quay)"
+            textSize = 18f
+            setTextColor(Color.BLACK)
+            setPadding(0, pad, 0, 0)
+        })
+        camFacingGroup = RadioGroup(this).apply {
+            orientation = RadioGroup.HORIZONTAL
+            addView(RadioButton(context).apply { id = 301; text = "Camera sau" })
+            addView(RadioButton(context).apply { id = 302; text = "Camera trước" })
+            check(301)
+        }
+        root.addView(camFacingGroup)
+        camMicGroup = RadioGroup(this).apply {
+            orientation = RadioGroup.HORIZONTAL
+            addView(RadioButton(context).apply { id = 311; text = "Có tiếng" })
+            addView(RadioButton(context).apply { id = 312; text = "Không tiếng" })
+            check(311)
+        }
+        root.addView(camMicGroup)
+        camButton = Button(this).apply {
+            textSize = 18f
+            setOnClickListener { onCameraButton() }
+        }
+        root.addView(camButton, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
+
         root.addView(TextView(this).apply {
             text = "\nKhi quay sẽ có nút nổi “● Chạm để dừng” trên màn hình — bấm là dừng ngay, " +
                 "không cần mở lại app nên không quay nhầm thao tác chỉnh app. Có thể giữ và kéo nút đi chỗ khác.\n\n" +
-                "Video được lưu vào thư viện: Movies/ScreenRecorder.\n" +
-                "Lưu ý: một số app (Netflix, ngân hàng…) chặn thu âm thanh/hình ảnh, khi đó sẽ bị im lặng hoặc màn hình đen."
+                "Video quay màn hình lưu ở: Movies/ScreenRecorder.\n" +
+                "Video quay camera lưu ở: Movies/CameraRecorder.\n" +
+                "Lưu ý: một số app (Netflix, ngân hàng…) chặn thu âm thanh/hình ảnh khi quay màn hình, khi đó sẽ bị im lặng hoặc màn hình đen."
             textSize = 13f
             setTextColor(Color.DKGRAY)
         })
 
         setContentView(root)
         RecorderService.onStateChanged = { runOnUiThread { refresh() } }
+        CameraService.onStateChanged = { runOnUiThread { refresh() } }
     }
 
     override fun onResume() {
@@ -115,16 +150,28 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         RecorderService.onStateChanged = null
+        CameraService.onStateChanged = null
         super.onDestroy()
     }
 
     private fun refresh() {
-        val rec = RecorderService.isRecording
-        button.text = if (rec) "■  DỪNG QUAY" else "●  BẮT ĐẦU QUAY"
-        for (i in 0 until radioGroup.childCount) radioGroup.getChildAt(i).isEnabled = !rec
-        for (i in 0 until countdownGroup.childCount) countdownGroup.getChildAt(i).isEnabled = !rec
+        val screenRec = RecorderService.isRecording
+        val camRec = CameraService.isRecording
+        button.text = if (screenRec) "■  DỪNG QUAY" else "●  BẮT ĐẦU QUAY"
+        camButton.text = if (camRec) "■  DỪNG QUAY CAMERA" else "●  BẮT ĐẦU QUAY CAMERA"
+
+        // Mỗi lúc chỉ chạy một chế độ
+        button.isEnabled = !camRec
+        camButton.isEnabled = !screenRec
+        for (i in 0 until radioGroup.childCount) radioGroup.getChildAt(i).isEnabled = !screenRec && !camRec
+        for (i in 0 until countdownGroup.childCount) countdownGroup.getChildAt(i).isEnabled = !screenRec && !camRec
+        for (i in 0 until camFacingGroup.childCount) camFacingGroup.getChildAt(i).isEnabled = !screenRec && !camRec
+        for (i in 0 until camMicGroup.childCount) camMicGroup.getChildAt(i).isEnabled = !screenRec && !camRec
+
         status.text = when {
-            rec -> "Đang quay… (dừng bằng nút nổi trên màn hình hoặc thanh thông báo)"
+            screenRec -> "Đang quay màn hình… (dừng bằng nút nổi hoặc thanh thông báo)"
+            camRec -> "Đang quay camera… (dừng bằng nút nổi hoặc thanh thông báo)"
+            CameraService.lastMessage != null -> CameraService.lastMessage
             RecorderService.lastMessage != null -> RecorderService.lastMessage
             else -> ""
         }
@@ -151,14 +198,67 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode != REQ_PERMS) return
-        if (selectedMode() != AudioMode.NONE &&
-            checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
-        ) {
-            Toast.makeText(this, "Cần quyền ghi âm để quay có âm thanh", Toast.LENGTH_LONG).show()
+        when (requestCode) {
+            REQ_PERMS -> {
+                if (selectedMode() != AudioMode.NONE &&
+                    checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
+                ) {
+                    Toast.makeText(this, "Cần quyền ghi âm để quay có âm thanh", Toast.LENGTH_LONG).show()
+                    return
+                }
+                ensureOverlayThenCapture()
+            }
+            REQ_CAM_PERMS -> {
+                if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+                    Toast.makeText(this, "Cần quyền camera để quay", Toast.LENGTH_LONG).show()
+                    return
+                }
+                ensureOverlayThenStartCamera()
+            }
+        }
+    }
+
+    // ---------------- Camera ----------------
+
+    private fun camUseMic(): Boolean = camMicGroup.checkedRadioButtonId == 311
+
+    private fun onCameraButton() {
+        if (CameraService.isRecording) {
+            startService(Intent(this, CameraService::class.java).setAction(CameraService.ACTION_STOP))
             return
         }
-        ensureOverlayThenCapture()
+        val needed = mutableListOf(Manifest.permission.CAMERA)
+        if (camUseMic()) needed += Manifest.permission.RECORD_AUDIO
+        if (Build.VERSION.SDK_INT >= 33) needed += Manifest.permission.POST_NOTIFICATIONS
+        val missing = needed.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        if (missing.isNotEmpty()) requestPermissions(missing.toTypedArray(), REQ_CAM_PERMS)
+        else ensureOverlayThenStartCamera()
+    }
+
+    private fun ensureOverlayThenStartCamera() {
+        val canOverlay = Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this)
+        if (!canOverlay && !askedOverlay) {
+            askedOverlay = true
+            Toast.makeText(
+                this,
+                "Bật quyền “Hiển thị trên ứng dụng khác” để có nút dừng nổi, rồi bấm lại",
+                Toast.LENGTH_LONG
+            ).show()
+            runCatching {
+                startActivity(Intent(
+                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:$packageName")
+                ))
+            }
+            return
+        }
+        val intent = Intent(this, CameraService::class.java)
+            .setAction(CameraService.ACTION_START)
+            .putExtra(CameraService.EXTRA_FRONT, camFacingGroup.checkedRadioButtonId == 302)
+            .putExtra(CameraService.EXTRA_MIC, camUseMic())
+        startForegroundService(intent)
+        Toast.makeText(this, "Đang quay camera — có thể tắt màn hình, video vẫn được quay", Toast.LENGTH_LONG).show()
+        moveTaskToBack(true)
     }
 
     /** Nút nổi cần quyền "Hiển thị trên ứng dụng khác". Mở cài đặt lần đầu; nếu người dùng
