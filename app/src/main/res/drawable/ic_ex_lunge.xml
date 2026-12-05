@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="120dp" android:height="120dp"
+    android:viewportWidth="100" android:viewportHeight="100">
+    <path android:fillColor="#34C759" android:pathData="M48,16m-8,0a8,8 0,1 1,16 0a8,8 0,1 1,-16 0" />
+    <path android:strokeColor="#F3F3F6" android:strokeWidth="5" android:strokeLineCap="round"
+        android:fillColor="#00000000" android:pathData="M48,26 L48,50" />
+    <!-- chân trước gập -->
+    <path android:strokeColor="#F3F3F6" android:strokeWidth="5" android:strokeLineCap="round"
+        android:strokeLineJoin="round" android:fillColor="#00000000"
+        android:pathData="M48,50 L66,64 L66,84" />
+    <!-- chân sau duỗi -->
+    <path android:strokeColor="#F3F3F6" android:strokeWidth="5" android:strokeLineCap="round"
+        android:strokeLineJoin="round" android:fillColor="#00000000"
+        android:pathData="M48,50 L30,70 L22,84" />
+    <path android:strokeColor="#4A4A52" android:strokeWidth="4" android:strokeLineCap="round"
+        android:fillColor="#00000000" android:pathData="M16,86 L84,86" />
+</vector>

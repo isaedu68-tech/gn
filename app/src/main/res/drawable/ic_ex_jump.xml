@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="120dp" android:height="120dp"
+    android:viewportWidth="100" android:viewportHeight="100">
+    <path android:fillColor="#34C759" android:pathData="M50,16m-8,0a8,8 0,1 1,16 0a8,8 0,1 1,-16 0" />
+    <path android:strokeColor="#F3F3F6" android:strokeWidth="5" android:strokeLineCap="round"
+        android:fillColor="#00000000" android:pathData="M50,26 L50,56" />
+    <!-- tay giơ chữ V -->
+    <path android:strokeColor="#F3F3F6" android:strokeWidth="5" android:strokeLineCap="round"
+        android:fillColor="#00000000" android:pathData="M50,32 L30,20" />
+    <path android:strokeColor="#F3F3F6" android:strokeWidth="5" android:strokeLineCap="round"
+        android:fillColor="#00000000" android:pathData="M50,32 L70,20" />
+    <!-- chân dang chữ V -->
+    <path android:strokeColor="#F3F3F6" android:strokeWidth="5" android:strokeLineCap="round"
+        android:fillColor="#00000000" android:pathData="M50,56 L34,84" />
+    <path android:strokeColor="#F3F3F6" android:strokeWidth="5" android:strokeLineCap="round"
+        android:fillColor="#00000000" android:pathData="M50,56 L66,84" />
+</vector>

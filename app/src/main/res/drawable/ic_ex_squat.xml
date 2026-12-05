@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="120dp" android:height="120dp"
+    android:viewportWidth="100" android:viewportHeight="100">
+    <path android:fillColor="#34C759" android:pathData="M50,16m-8,0a8,8 0,1 1,16 0a8,8 0,1 1,-16 0" />
+    <group>
+        <path android:strokeColor="#F3F3F6" android:strokeWidth="5" android:strokeLineCap="round"
+            android:strokeLineJoin="round" android:fillColor="#00000000"
+            android:pathData="M50,26 L50,52" />
+        <!-- hai tay đưa trước -->
+        <path android:strokeColor="#F3F3F6" android:strokeWidth="5" android:strokeLineCap="round"
+            android:fillColor="#00000000" android:pathData="M50,34 L72,40" />
+        <!-- đùi ngang + cẳng chân (tư thế ngồi xổm) -->
+        <path android:strokeColor="#F3F3F6" android:strokeWidth="5" android:strokeLineCap="round"
+            android:strokeLineJoin="round" android:fillColor="#00000000"
+            android:pathData="M50,52 L70,54 L70,80" />
+        <path android:strokeColor="#F3F3F6" android:strokeWidth="5" android:strokeLineCap="round"
+            android:strokeLineJoin="round" android:fillColor="#00000000"
+            android:pathData="M50,52 L34,54 L34,80" />
+    </group>
+</vector>

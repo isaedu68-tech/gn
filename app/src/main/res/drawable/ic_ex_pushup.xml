@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="120dp" android:height="120dp"
+    android:viewportWidth="100" android:viewportHeight="100">
+    <path android:fillColor="#34C759" android:pathData="M24,44m-8,0a8,8 0,1 1,16 0a8,8 0,1 1,-16 0" />
+    <!-- thân người nằm chống đẩy -->
+    <path android:strokeColor="#F3F3F6" android:strokeWidth="5" android:strokeLineCap="round"
+        android:strokeLineJoin="round" android:fillColor="#00000000"
+        android:pathData="M30,46 L78,62" />
+    <!-- tay chống -->
+    <path android:strokeColor="#F3F3F6" android:strokeWidth="5" android:strokeLineCap="round"
+        android:fillColor="#00000000" android:pathData="M40,49 L38,74" />
+    <!-- chân -->
+    <path android:strokeColor="#F3F3F6" android:strokeWidth="5" android:strokeLineCap="round"
+        android:strokeLineJoin="round" android:fillColor="#00000000"
+        android:pathData="M78,62 L88,74" />
+    <!-- mặt sàn -->
+    <path android:strokeColor="#4A4A52" android:strokeWidth="4" android:strokeLineCap="round"
+        android:fillColor="#00000000" android:pathData="M20,80 L90,80" />
+</vector>
