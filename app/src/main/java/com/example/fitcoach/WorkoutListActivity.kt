@@ -99,6 +99,7 @@ class WorkoutListActivity : Activity() {
             text = "💡 ${ex.tip}"; textSize = 12.5f; setTextColor(C.ACCENT)
             setPadding(0, dp(10), 0, 0); setLineSpacing(dp(2).toFloat(), 1f)
         })
+        c.addView(ghostBtn("▶  Xem video hướng dẫn") { VideoLink.open(this, ex) })
         return c
     }
 }

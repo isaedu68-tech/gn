@@ -167,6 +167,10 @@ class WorkoutPlayerActivity : Activity() {
                 text = "💡 ${p.ex.tip}"; textSize = 12.5f; setTextColor(C.ACCENT)
                 setPadding(0, dp(10), 0, 0); setLineSpacing(dp(2).toFloat(), 1f)
             })
+            stepsBox.addView(ghostBtn("▶  Xem video hướng dẫn") {
+                if (!paused) togglePause()   // tạm dừng đồng hồ khi đi xem video
+                VideoLink.open(this, p.ex)
+            })
         }
         h.removeCallbacks(ticker)
         if (!paused) h.postDelayed(ticker, 1000)
