@@ -29,6 +29,7 @@ class WorkoutPlayerActivity : Activity() {
 
     private val h = Handler(Looper.getMainLooper())
     private var tone: ToneGenerator? = null
+    private lateinit var animator: ExerciseAnimator
 
     private lateinit var progressT: TextView
     private lateinit var phaseT: TextView
@@ -89,9 +90,16 @@ class WorkoutPlayerActivity : Activity() {
         root.addView(phaseT)
 
         icon = ImageView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(150), dp(150)).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(10) }
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = dp(16).toFloat(); setColor(0xFFFFFFFF.toInt())
+            }
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(210))
+                .apply { topMargin = dp(12) }
         }
         root.addView(icon)
+        animator = ExerciseAnimator(icon)
 
         nameT = TextView(this).apply {
             textSize = 22f; setTextColor(C.TEXT); gravity = Gravity.CENTER
@@ -134,8 +142,11 @@ class WorkoutPlayerActivity : Activity() {
         if (p.rest) {
             phaseT.text = "NGHỈ"; phaseT.setTextColor(C.MUTED)
             nameT.text = "Tiếp theo: ${p.next?.name ?: ""}"
-            icon.setImageResource(p.next?.icon ?: p.ex.icon)
-            icon.alpha = 0.5f
+            animator.stop()
+            val nx = p.next ?: p.ex
+            val bmp = Images.bitmap(this, nx.asset, 0)
+            if (bmp != null) icon.setImageBitmap(bmp) else icon.setImageResource(nx.icon)
+            icon.alpha = 0.6f
             stepsBox.addView(TextView(this).apply {
                 text = "Hít thở sâu, lắc tay chân thả lỏng. Chuẩn bị cho động tác tiếp theo."
                 textSize = 14f; setTextColor(C.MUTED); gravity = Gravity.CENTER
@@ -144,7 +155,8 @@ class WorkoutPlayerActivity : Activity() {
         } else {
             phaseT.text = "TẬP"; phaseT.setTextColor(C.ACCENT)
             nameT.text = p.ex.name
-            icon.setImageResource(p.ex.icon); icon.alpha = 1f
+            icon.alpha = 1f
+            animator.start(p.ex.asset, p.ex.icon)
             p.ex.steps.forEachIndexed { idx, s ->
                 stepsBox.addView(TextView(this).apply {
                     text = "${idx + 1}. $s"; textSize = 14f; setTextColor(0xFFD7D7DD.toInt())
@@ -176,6 +188,7 @@ class WorkoutPlayerActivity : Activity() {
         if (finished) return
         finished = true
         h.removeCallbacks(ticker)
+        animator.stop()
         store.markWorkoutDone()
 
         val root = LinearLayout(this).apply {
@@ -218,6 +231,7 @@ class WorkoutPlayerActivity : Activity() {
 
     override fun onDestroy() {
         h.removeCallbacks(ticker)
+        if (::animator.isInitialized) animator.stop()
         try { tone?.release() } catch (_: Exception) {}
         super.onDestroy()
     }

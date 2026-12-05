@@ -75,16 +75,20 @@ class WorkoutListActivity : Activity() {
 
     private fun libraryCard(ex: Exercise): LinearLayout {
         val c = card()
-        val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        head.addView(ImageView(this).apply {
-            setImageResource(ex.icon)
-            layoutParams = LinearLayout.LayoutParams(dp(56), dp(56))
+        c.addView(ImageView(this).apply {
+            val bmp = Images.bitmap(this@WorkoutListActivity, ex.asset, 0)
+            if (bmp != null) setImageBitmap(bmp) else setImageResource(ex.icon)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat(); setColor(0xFFFFFFFF.toInt())
+            }
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(170))
         })
-        head.addView(TextView(this).apply {
+        c.addView(TextView(this).apply {
             text = ex.name; textSize = 16f; setTextColor(C.TEXT); typeface = Typeface.DEFAULT_BOLD
-            setPadding(dp(12), 0, 0, 0)
+            setPadding(0, dp(12), 0, 0)
         })
-        c.addView(head)
         ex.steps.forEachIndexed { i, s ->
             c.addView(TextView(this).apply {
                 text = "${i + 1}. $s"; textSize = 13.5f; setTextColor(0xFFD7D7DD.toInt())

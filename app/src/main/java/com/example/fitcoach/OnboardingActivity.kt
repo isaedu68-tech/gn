@@ -15,6 +15,9 @@ import android.widget.Toast
 
 class OnboardingActivity : Activity() {
 
+    private lateinit var store: Store
+    private var edit = false
+
     private lateinit var nameI: EditText
     private lateinit var ageI: EditText
     private lateinit var heightI: EditText
@@ -25,34 +28,37 @@ class OnboardingActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val store = Store(this)
-        if (store.hasProfile) { goMain(); return }
+        store = Store(this)
+        edit = intent.getBooleanExtra("edit", false)
+        if (!edit && store.hasProfile) { goMain(); return }
+        val prefill = edit || store.hasProfile
 
         val scroll = ScrollView(this).apply { setBackgroundColor(C.BG); isFillViewport = true }
         val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(30), dp(20), dp(30))
+            orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(30), dp(20), dp(30))
         }
         scroll.addView(root)
 
-        root.addView(title("Chào mừng 👋"))
+        root.addView(title(if (edit) "Chỉnh sửa thông tin" else "Chào mừng 👋"))
         root.addView(TextView(this).apply {
-            text = "Cho mình vài thông tin để lập kế hoạch giảm cân an toàn cho bạn."
+            text = if (edit) "Cập nhật thông tin của bạn." else "Cho mình vài thông tin để lập kế hoạch giảm cân an toàn."
             textSize = 13f; setTextColor(C.MUTED); setPadding(0, dp(4), 0, dp(16))
         })
 
         val card = card()
-        nameI = field(card, "Tên của bạn", InputType.TYPE_CLASS_TEXT, "")
+        nameI = field(card, "Tên của bạn", InputType.TYPE_CLASS_TEXT, if (prefill) store.name else "")
         card.addView(label2("Giới tính"))
         sexG = RadioGroup(this).apply {
             orientation = RadioGroup.HORIZONTAL
-            addView(radio(1, "Nam")); addView(radio(2, "Nữ")); check(1)
+            addView(radio(1, "Nam")); addView(radio(2, "Nữ"))
+            check(if (prefill && !store.isMale) 2 else 1)
         }
         card.addView(sexG)
-        ageI = field(card, "Tuổi", InputType.TYPE_CLASS_NUMBER, "28")
-        heightI = field(card, "Chiều cao (cm)", InputType.TYPE_CLASS_NUMBER, "168")
-        weightI = field(card, "Cân nặng hiện tại (kg)", InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL, "70")
-        targetI = field(card, "Cân nặng mục tiêu (kg)", InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL, "63")
+        ageI = field(card, "Tuổi", InputType.TYPE_CLASS_NUMBER, if (prefill) store.age.toString() else "28")
+        heightI = field(card, "Chiều cao (cm)", InputType.TYPE_CLASS_NUMBER, if (prefill) trim(store.heightCm) else "168")
+        val wNow = if (prefill) store.latestWeight() else 70f
+        weightI = field(card, "Cân nặng hiện tại (kg)", InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL, trim(wNow))
+        targetI = field(card, "Cân nặng mục tiêu (kg)", InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL, if (prefill) trim(store.targetWeight) else "63")
         root.addView(card, cardLP())
 
         val card2 = card()
@@ -62,24 +68,24 @@ class OnboardingActivity : Activity() {
             addView(radio(2, "Nhẹ (đi lại chút ít)"))
             addView(radio(3, "Vừa (vận động thường xuyên)"))
             addView(radio(4, "Nhiều (lao động/tập nặng)"))
-            check(2)
+            check(if (prefill) store.activity else 2)
         }
         card2.addView(actG)
         root.addView(card2, cardLP())
 
-        root.addView(primaryBtn("Bắt đầu") { save(store) }.apply {
+        root.addView(primaryBtn(if (edit) "Lưu" else "Bắt đầu") { save() }.apply {
             (layoutParams as LinearLayout.LayoutParams).topMargin = dp(18)
         })
+        if (edit) root.addView(ghostBtn("Huỷ") { finish() })
         root.addView(TextView(this).apply {
             text = "Thông tin chỉ lưu trên máy bạn. Các con số là ước lượng tham khảo, không thay thế tư vấn bác sĩ/chuyên gia dinh dưỡng."
-            textSize = 11.5f; setTextColor(C.FAINT); setPadding(dp(2), dp(14), dp(2), 0)
-            setLineSpacing(dp(2).toFloat(), 1f)
+            textSize = 11.5f; setTextColor(C.FAINT); setPadding(dp(2), dp(14), dp(2), 0); setLineSpacing(dp(2).toFloat(), 1f)
         })
 
         setContentView(scroll)
     }
 
-    private fun save(store: Store) {
+    private fun save() {
         val h = heightI.text.toString().toFloatOrNull()
         val w = weightI.text.toString().toFloatOrNull()
         val t = targetI.text.toString().toFloatOrNull()
@@ -90,28 +96,32 @@ class OnboardingActivity : Activity() {
         val targetBmi = Health.bmi(t, h)
         if (targetBmi < 18.5f) {
             Toast.makeText(this,
-                "Mục tiêu ${t}kg ứng với BMI ${"%.1f".format(targetBmi)} là thiếu cân. " +
-                "Hãy chọn mục tiêu trong vùng khỏe mạnh.", Toast.LENGTH_LONG).show()
+                "Mục tiêu ${trim(t)}kg ứng với BMI ${"%.1f".format(targetBmi)} là thiếu cân. Hãy chọn mục tiêu trong vùng khỏe mạnh.",
+                Toast.LENGTH_LONG).show()
             return
         }
         store.name = nameI.text.toString()
         store.isMale = sexG.checkedRadioButtonId == 1
         store.age = a
         store.heightCm = h
-        store.startWeight = w
         store.targetWeight = t
         store.activity = actG.checkedRadioButtonId
         store.addWeight(w)
-        store.hasProfile = true
-        goMain()
+        if (!edit) {
+            store.startWeight = w
+            store.planStart = store.today()
+            store.hasProfile = true
+            goMain()
+        } else {
+            Toast.makeText(this, "Đã lưu", Toast.LENGTH_SHORT).show()
+            finish()
+        }
     }
 
-    private fun goMain() {
-        startActivity(Intent(this, MainActivity::class.java))
-        finish()
-    }
+    private fun goMain() { startActivity(Intent(this, MainActivity::class.java)); finish() }
 
-    // helpers
+    private fun trim(f: Float) = if (f == f.toLong().toFloat()) f.toLong().toString() else "%.1f".format(f)
+
     private fun field(parent: LinearLayout, hintText: String, type: Int, default: String): EditText {
         parent.addView(label2(hintText))
         val e = EditText(this).apply {

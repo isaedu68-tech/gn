@@ -26,6 +26,25 @@ class Store(ctx: Context) {
     var level: Int get() = p.getInt("level", 0); set(v) = p.edit().putInt("level", v).apply()           // 0 beginner
     var waterGoal: Int get() = p.getInt("waterGoal", 8); set(v) = p.edit().putInt("waterGoal", v).apply()
 
+    // Kế hoạch
+    var planStart: String get() = p.getString("planStart", today()) ?: today(); set(v) = p.edit().putString("planStart", v).apply()
+
+    // Nhắc giờ tập
+    var reminderOn: Boolean get() = p.getBoolean("remOn", false); set(v) = p.edit().putBoolean("remOn", v).apply()
+    var reminderHour: Int get() = p.getInt("remH", 18); set(v) = p.edit().putInt("remH", v).apply()
+    var reminderMin: Int get() = p.getInt("remM", 0); set(v) = p.edit().putInt("remM", v).apply()
+
+    fun resetAll() = p.edit().clear().apply()
+
+    /** Số ngày kể từ khi bắt đầu kế hoạch (ngày đầu = 1). */
+    fun planDay(): Int {
+        return try {
+            val s = dayFmt.parse(planStart) ?: return 1
+            val diff = (Date().time - s.time) / (1000L * 60 * 60 * 24)
+            (diff + 1).toInt().coerceAtLeast(1)
+        } catch (_: Exception) { 1 }
+    }
+
     // ----- Cân nặng (nhật ký) -----
     fun weights(): List<Pair<String, Float>> {
         val arr = JSONArray(p.getString("weights", "[]"))
