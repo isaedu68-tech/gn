@@ -32,14 +32,14 @@ class OverlayController(private val context: Context) {
         this.onStop = onStop
 
         val dp = context.resources.displayMetrics.density
-        val size = (58 * dp).toInt()
+        val size = (29 * dp).toInt()
 
         val circle = View(context).apply {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 // Trắng mờ như thủy tinh + viền sáng nhẹ
                 setColor(0xD9FFFFFF.toInt())
-                setStroke((1.5f * dp).toInt(), 0x59FFFFFF)
+                setStroke((1f * dp).toInt(), 0x59FFFFFF)
             }
             alpha = 0.35f
             elevation = 6 * dp

@@ -11,8 +11,8 @@ android {
         applicationId = "com.example.screenrecorder"
         minSdk = 29          // Android 10+ (cần để thu âm thanh trong máy)
         targetSdk = 34
-        versionCode = 4
-        versionName = "2.2"
+        versionCode = 5
+        versionName = "2.3"
     }
 
     buildTypes {
