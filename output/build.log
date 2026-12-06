@@ -39,22 +39,22 @@ Unable to strip the following libraries, packaging them as they are: libimage_pr
 > Task :app:desugarReleaseFileDependencies
 > Task :app:javaPreCompileRelease
 > Task :app:mergeReleaseStartupProfile
-> Task :app:processReleaseManifestForPackage
 > Task :app:mergeReleaseArtProfile
 > Task :app:mergeReleaseShaders
 > Task :app:compileReleaseShaders NO-SOURCE
 > Task :app:generateReleaseAssets UP-TO-DATE
 > Task :app:mergeReleaseAssets
+> Task :app:processReleaseManifestForPackage
 > Task :app:compressReleaseAssets
-> Task :app:processReleaseResources
 > Task :app:extractReleaseVersionControlInfo
-> Task :app:mergeExtDexRelease
 > Task :app:collectReleaseDependencies
-> Task :app:optimizeReleaseResources
 > Task :app:sdkReleaseDependencyData
+> Task :app:processReleaseResources
 > Task :app:validateSigningRelease
+> Task :app:mergeExtDexRelease
 > Task :app:writeReleaseAppMetadata
 > Task :app:writeReleaseSigningConfigVersions
+> Task :app:optimizeReleaseResources
 
 > Task :app:compileReleaseKotlin
 w: file:///home/runner/work/gn/gn/app/src/main/java/com/example/screenrecorder/OverlayController.kt:109:20 Parameter 'sec' is never used
@@ -70,5 +70,5 @@ w: file:///home/runner/work/gn/gn/app/src/main/java/com/example/screenrecorder/O
 > Task :app:createReleaseApkListingFileRedirect
 > Task :app:assembleRelease
 
-BUILD SUCCESSFUL in 1m 53s
+BUILD SUCCESSFUL in 1m 44s
 44 actionable tasks: 44 executed
