@@ -76,6 +76,23 @@ class MainActivity : Activity() {
         sc.addView(primaryBtn("Xem chi tiết") { startActivity(Intent(this, PrivacyScanActivity::class.java)) })
         root.addView(sc, cardLP())
 
+        // Chặn nhanh (khẩn cấp)
+        val quick = card()
+        quick.addView(label("CHẶN NHANH"))
+        quick.addView(TextView(this).apply {
+            text = "Camera và micro chỉ tắt được bằng nút của hệ thống (Android 12+). Bấm để mở nhanh tới đó."
+            textSize = 12.5f; setTextColor(C.MUTED); setPadding(0, dp(8), 0, dp(10)); setLineSpacing(dp(2).toFloat(), 1f)
+        })
+        quick.addView(ghostBtn("📷 Tắt Camera toàn máy") { openPrivacy() }.apply {
+            (layoutParams as LinearLayout.LayoutParams).topMargin = 0
+        })
+        quick.addView(ghostBtn("🎙 Tắt Micro toàn máy") { openPrivacy() })
+        quick.addView(TextView(this).apply {
+            text = "Mẹo “một chạm như phim”: kéo thanh trên xuống → sửa ô Cài đặt nhanh → thêm ô “Ngắt dữ liệu” (của DataGuard) và ô “Camera access”, “Microphone access” của Android."
+            textSize = 12f; setTextColor(C.FAINT); setPadding(0, dp(12), 0, 0); setLineSpacing(dp(2).toFloat(), 1f)
+        })
+        root.addView(quick, cardLP())
+
         root.addView(ghostBtn("Lưu lượng dữ liệu theo app") { startActivity(Intent(this, DataUsageActivity::class.java)) })
 
         root.addView(TextView(this).apply {
@@ -97,6 +114,17 @@ class MainActivity : Activity() {
                 summaryBox.text = "Tìm thấy ${apps.size} ứng dụng.\n" +
                     "• Rủi ro cao: $high\n• Rủi ro trung bình: $med\n• Có quyền ra Internet: $net"
             }
+        }
+    }
+
+    private fun openPrivacy() {
+        val tries = listOf(
+            "android.settings.PRIVACY_SETTINGS",
+            "android.settings.SECURITY_SETTINGS",
+            "android.settings.SETTINGS"
+        )
+        for (a in tries) {
+            try { startActivity(Intent(a)); return } catch (_: Exception) {}
         }
     }
 
