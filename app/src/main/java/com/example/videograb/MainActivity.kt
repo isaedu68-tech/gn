@@ -22,6 +22,8 @@ import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
+import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
@@ -36,6 +38,8 @@ class MainActivity : Activity() {
     private lateinit var web: WebView
     private lateinit var urlBar: EditText
     private lateinit var grabBtn: Button
+    private lateinit var incoBtn: Button
+    private var incognito = false
     private val found = LinkedHashMap<String, Boolean>()   // url -> isStream
     private var pageUrl: String = ""
     private val main = Handler(Looper.getMainLooper())
@@ -72,6 +76,9 @@ class MainActivity : Activity() {
         }
         bar.addView(urlBar)
         bar.addView(pill("Đi", C.FIELD, C.TEXT) { go() })
+        incoBtn = pill("🕶", C.FIELD, C.MUTED) { toggleIncognito() }
+        incoBtn.setOnLongClickListener { confirmClear(); true }
+        bar.addView(incoBtn)
         grabBtn = pill("⬇ 0", C.ACCENT, C.DARKTEXT) { showFound() }
         bar.addView(grabBtn)
         root.addView(bar)
@@ -94,6 +101,41 @@ class MainActivity : Activity() {
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, true)
         web.loadUrl("https://www.google.com")
+    }
+
+    private fun toggleIncognito() {
+        incognito = !incognito
+        web.settings.cacheMode = if (incognito) WebSettings.LOAD_NO_CACHE else WebSettings.LOAD_DEFAULT
+        incoBtn.setTextColor(if (incognito) C.ACCENT else C.MUTED)
+        if (incognito) {
+            clearBrowsingData()
+            Toast.makeText(this, "Đã bật ẩn danh: không lưu lịch sử/cookie, xóa sạch khi thoát.", Toast.LENGTH_LONG).show()
+        } else {
+            Toast.makeText(this, "Đã tắt ẩn danh.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun confirmClear() {
+        AlertDialog.Builder(this)
+            .setTitle("Xóa dữ liệu duyệt web?")
+            .setMessage("Xóa cookie, cache và lịch sử của trình duyệt trong app ngay bây giờ.")
+            .setPositiveButton("Xóa") { _, _ ->
+                clearBrowsingData()
+                Toast.makeText(this, "Đã xóa dữ liệu duyệt web.", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Huỷ", null)
+            .show()
+    }
+
+    private fun clearBrowsingData() {
+        try {
+            CookieManager.getInstance().removeAllCookies(null)
+            CookieManager.getInstance().flush()
+            web.clearCache(true)
+            web.clearHistory()
+            web.clearFormData()
+            WebStorage.getInstance().deleteAllData()
+        } catch (_: Exception) {}
     }
 
     private fun go() {
@@ -244,6 +286,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         main.removeCallbacks(rescan)
+        if (incognito) clearBrowsingData()
         super.onDestroy()
     }
 }
