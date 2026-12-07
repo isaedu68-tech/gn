@@ -60,26 +60,28 @@ class MainActivity : Activity() {
 
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(C.BG) }
 
-        // Thanh địa chỉ
+        // Thanh địa chỉ (gọn: ô địa chỉ rộng + các nút biểu tượng nhỏ)
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(C.BAR); setPadding(dp(10), dp(10), dp(10), dp(10))
+            setBackgroundColor(C.BAR); setPadding(dp(10), dp(8), dp(10), dp(8))
         }
         urlBar = EditText(this).apply {
-            hint = "Nhập địa chỉ web…"
+            hint = "Tìm kiếm hoặc nhập địa chỉ"
             setText(""); setTextColor(C.TEXT); setHintTextColor(C.MUTED); textSize = 14f
             setSingleLine(true)
-            background = GradientDrawable().apply { cornerRadius = dp(10).toFloat(); setColor(C.FIELD) }
-            setPadding(dp(12), dp(10), dp(12), dp(10))
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_GO
+            inputType = android.text.InputType.TYPE_TEXT_VARIATION_URI
+            background = GradientDrawable().apply { cornerRadius = dp(22).toFloat(); setColor(C.FIELD) }
+            setPadding(dp(16), dp(10), dp(16), dp(10))
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            setOnEditorActionListener { _, _, _ -> go(); true }
+            setOnEditorActionListener { _, _, _ -> go(); hideKeyboard(); true }
         }
         bar.addView(urlBar)
-        bar.addView(pill("Đi", C.FIELD, C.TEXT) { go() })
-        incoBtn = pill("🕶", C.FIELD, C.MUTED) { toggleIncognito() }
+        bar.addView(iconBtn("→", C.FIELD, C.TEXT, 44) { go(); hideKeyboard() })
+        incoBtn = iconBtn("🕶", C.FIELD, C.MUTED, 44) { toggleIncognito() }
         incoBtn.setOnLongClickListener { confirmClear(); true }
         bar.addView(incoBtn)
-        grabBtn = pill("⬇ 0", C.ACCENT, C.DARKTEXT) { showFound() }
+        grabBtn = iconBtn("⬇ 0", C.ACCENT, C.DARKTEXT, 56) { showFound() }
         bar.addView(grabBtn)
         root.addView(bar)
 
@@ -91,9 +93,15 @@ class MainActivity : Activity() {
             settings.mediaPlaybackRequiresUserGesture = false
             @Suppress("DEPRECATION")
             settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-            settings.userAgentString = settings.userAgentString  // giữ UA mặc định
+            // Chặn popup: không cho JS tự mở cửa sổ mới
+            settings.setSupportMultipleWindows(false)
+            settings.javaScriptCanOpenWindowsAutomatically = false
             addJavascriptInterface(JsBridge(), "VGBridge")
             webViewClient = Client()
+            webChromeClient = object : android.webkit.WebChromeClient() {
+                override fun onCreateWindow(view: WebView?, isDialog: Boolean,
+                    isUserGesture: Boolean, resultMsg: android.os.Message?): Boolean = false
+            }
         }
         root.addView(web)
 
@@ -253,7 +261,9 @@ class MainActivity : Activity() {
 
     inner class Client : WebViewClient() {
         override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
-            request?.url?.toString()?.let { if (isVideo(it)) addFound(it) }
+            val url = request?.url?.toString() ?: return null
+            if (AdBlock.isAd(request.url.host)) return AdBlock.block()
+            if (isVideo(url)) addFound(url)
             return null
         }
         override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
@@ -268,15 +278,21 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun pill(text: String, bg: Int, fg: Int, onClick: () -> Unit): Button = Button(this).apply {
-        this.text = text; textSize = 14f; isAllCaps = false
+    private fun iconBtn(text: String, bg: Int, fg: Int, widthDp: Int, onClick: () -> Unit): Button = Button(this).apply {
+        this.text = text; textSize = 15f; isAllCaps = false
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         stateListAnimator = null; setTextColor(fg)
-        background = GradientDrawable().apply { cornerRadius = dp(10).toFloat(); setColor(bg) }
-        setPadding(dp(14), 0, dp(14), 0)
+        background = GradientDrawable().apply { cornerRadius = dp(22).toFloat(); setColor(bg) }
+        setPadding(0, 0, 0, 0)
         setOnClickListener { onClick() }
-        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44))
-            .apply { marginStart = dp(8) }
+        layoutParams = LinearLayout.LayoutParams(dp(widthDp), dp(44)).apply { marginStart = dp(8) }
+    }
+
+    private fun hideKeyboard() {
+        try {
+            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+            imm.hideSoftInputFromWindow(urlBar.windowToken, 0)
+        } catch (_: Exception) {}
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
