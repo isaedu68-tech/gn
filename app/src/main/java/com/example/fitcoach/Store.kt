@@ -26,6 +26,9 @@ class Store(ctx: Context) {
     var level: Int get() = p.getInt("level", 0); set(v) = p.edit().putInt("level", v).apply()           // 0 beginner
     var waterGoal: Int get() = p.getInt("waterGoal", 8); set(v) = p.edit().putInt("waterGoal", v).apply()
 
+    // Thiên về bài tập tĩnh (isometric)
+    var isoMode: Boolean get() = p.getBoolean("isoMode", false); set(v) = p.edit().putBoolean("isoMode", v).apply()
+
     // Kế hoạch
     var planStart: String get() = p.getString("planStart", today()) ?: today(); set(v) = p.edit().putString("planStart", v).apply()
 

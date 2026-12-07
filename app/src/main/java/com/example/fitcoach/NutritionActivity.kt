@@ -41,6 +41,35 @@ class NutritionActivity : Activity() {
         })
         root.addView(kcalCard, cardLP())
 
+        // Phương pháp thâm hụt calo
+        val def = card()
+        def.addView(label("PHƯƠNG PHÁP THÂM HỤT CALO"))
+        def.addView(body("Giảm mỡ xảy ra khi bạn nạp vào ÍT hơn mức cơ thể tiêu thụ. Cách áp dụng an toàn:", C.MUTED).apply {
+            setPadding(0, dp(8), 0, dp(4))
+        })
+        listOf(
+            "Biết mức duy trì (TDEE): ~$maint kcal/ngày với bạn hiện tại.",
+            "Ăn thấp hơn khoảng 300–500 kcal/ngày → mục tiêu ~$target kcal.",
+            "1 kg mỡ ≈ 7.700 kcal, nên thâm hụt ~500/ngày ≈ giảm ~0.5 kg/tuần.",
+            "Không cắt sâu hơn: ăn quá ít gây mất cơ, mệt, dễ ăn bù.",
+            "Ưu tiên đạm + rau để no lâu; theo dõi cân mỗi tuần để chỉnh."
+        ).forEach { s ->
+            def.addView(TextView(this).apply {
+                text = "•  $s"; textSize = 13.5f; setTextColor(0xFFD7D7DD.toInt())
+                setPadding(0, dp(6), 0, 0); setLineSpacing(dp(2).toFloat(), 1f)
+            })
+        }
+        root.addView(def, cardLP())
+
+        // Về giảm mỡ bụng (nói thật)
+        val belly = card()
+        belly.addView(label("VỀ GIẢM MỠ BỤNG"))
+        belly.addView(body("Sự thật quan trọng: KHÔNG có cách giảm mỡ ở riêng một vùng. Gập bụng nhiều không làm tan mỡ bụng.", C.TEXT).apply {
+            setPadding(0, dp(8), 0, dp(6))
+        })
+        belly.addView(body("Mỡ bụng giảm khi TỔNG mỡ cơ thể giảm — tức là nhờ thâm hụt calo đều đặn. Bài tập lõi (plank, side plank…) giúp bụng SĂN CHẮC và thắt eo trông gọn, cộng thêm ngủ đủ và giảm căng thẳng (cortisol cao làm tích mỡ bụng).", C.MUTED))
+        root.addView(belly, cardLP())
+
         root.addView(sectionCard("ĐĨA ĂN CÂN BẰNG", listOf(
             "½ đĩa là rau củ và trái cây.",
             "¼ đĩa là đạm: thịt nạc, cá, trứng, đậu phụ, tôm.",

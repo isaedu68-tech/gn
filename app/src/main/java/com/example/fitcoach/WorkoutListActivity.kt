@@ -35,8 +35,12 @@ class WorkoutListActivity : Activity() {
             textSize = 13f; setTextColor(C.MUTED); setPadding(0, dp(4), 0, dp(14))
         })
 
+        if (store.isoMode) root.addView(TextView(this).apply {
+            text = "Đang ở chế độ BÀI TĨNH (isometric). Đổi trong Cài đặt."
+            textSize = 12.5f; setTextColor(C.ACCENT); setPadding(0, 0, 0, dp(4))
+        })
         for (lv in 0..2) {
-            val wk = ExerciseData.workoutFor(lv)
+            val wk = if (store.isoMode) ExerciseData.isoWorkoutFor(lv) else ExerciseData.workoutFor(lv)
             val c = card()
             val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
             head.addView(TextView(this).apply {
@@ -55,7 +59,8 @@ class WorkoutListActivity : Activity() {
             })
             c.addView(primaryBtn("Tập cấp độ này") {
                 store.level = lv
-                startActivity(Intent(this, WorkoutPlayerActivity::class.java).putExtra("level", lv))
+                startActivity(Intent(this, WorkoutPlayerActivity::class.java)
+                    .putExtra("level", lv).putExtra("iso", store.isoMode))
             })
             c.addView(ghostBtn(if (store.level == lv) "Đang là mặc định" else "Đặt làm mặc định") {
                 store.level = lv; Toast.makeText(this, "Đã đặt ${ExerciseData.levelNames[lv]} làm mặc định", Toast.LENGTH_SHORT).show(); build()

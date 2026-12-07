@@ -65,6 +65,21 @@ class SettingsActivity : Activity() {
         })
         root.addView(rc, cardLP())
 
+        // Kiểu bài tập
+        val mc = card()
+        mc.addView(label("KIỂU BÀI TẬP"))
+        mc.addView(TextView(this).apply {
+            text = if (store.isoMode)
+                "Đang dùng: Bài TĨNH (isometric) — giữ tư thế lâu, ít nhảy, thiên về cơ bụng/lõi. Hợp mục tiêu giảm mỡ bụng và êm khớp."
+            else
+                "Đang dùng: Năng động (mặc định) — nhiều động tác nhịp nhanh, đốt năng lượng cao."
+            textSize = 13.5f; setTextColor(C.MUTED); setPadding(0, dp(8), 0, dp(12)); setLineSpacing(dp(3).toFloat(), 1f)
+        })
+        mc.addView(primaryBtn(if (store.isoMode) "Chuyển về Năng động" else "Chuyển sang Bài tĩnh (isometric)") {
+            store.isoMode = !store.isoMode; build()
+        })
+        root.addView(mc, cardLP())
+
         // Mục tiêu nước
         val wc = card()
         wc.addView(label("MỤC TIÊU NƯỚC MỖI NGÀY"))

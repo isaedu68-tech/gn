@@ -72,7 +72,8 @@ class MainActivity : Activity() {
         val day = store.planDay()
         val rest = Plan.isRest(day)
         val wc = card()
-        wc.addView(label(if (day <= Plan.LENGTH) "KẾ HOẠCH · NGÀY $day/${Plan.LENGTH}" else "DUY TRÌ · NGÀY $day"))
+        wc.addView(label((if (day <= Plan.LENGTH) "KẾ HOẠCH · NGÀY $day/${Plan.LENGTH}" else "DUY TRÌ · NGÀY $day") +
+            if (store.isoMode) " · TĨNH" else ""))
         wc.addView(progressBar(if (day <= Plan.LENGTH) day.toFloat() / Plan.LENGTH else 1f))
         wc.addView(TextView(this).apply {
             text = Plan.weekLabel(day); textSize = 13f; setTextColor(C.MUTED); setPadding(0, dp(10), 0, 0)
@@ -86,7 +87,7 @@ class MainActivity : Activity() {
             wc.addView(body("Cơ bắp hồi phục trong ngày nghỉ. Đi bộ nhẹ, uống đủ nước và ngủ ngon nhé.", C.MUTED))
             wc.addView(ghostBtn("Vẫn muốn tập nhẹ") { startWorkout(Plan.levelFor(day)) })
         } else {
-            val wk = Plan.workout(day)!!
+            val wk = Plan.workout(day, store.isoMode)!!
             // ảnh đại diện động tác đầu
             wc.addView(ImageView(this).apply {
                 val bmp = Images.bitmap(this@MainActivity, wk.items[0].asset, 0)
@@ -170,7 +171,8 @@ class MainActivity : Activity() {
 
     private fun startWorkout(level: Int) {
         store.level = level
-        startActivity(Intent(this, WorkoutPlayerActivity::class.java).putExtra("level", level))
+        startActivity(Intent(this, WorkoutPlayerActivity::class.java)
+            .putExtra("level", level).putExtra("iso", store.isoMode))
     }
 
     private fun trim(f: Float): String =

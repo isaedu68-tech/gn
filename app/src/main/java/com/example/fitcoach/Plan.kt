@@ -22,5 +22,11 @@ object Plan {
     fun weekLabel(day: Int): String = "Tuần ${week(day)} · " + ExerciseData.levelNames[levelFor(day)]
 
     /** null nếu hôm nay là ngày nghỉ. */
-    fun workout(day: Int): Workout? = if (isRest(day)) null else ExerciseData.workoutFor(levelFor(day))
+    fun workout(day: Int): Workout? = workout(day, false)
+
+    fun workout(day: Int, iso: Boolean): Workout? {
+        if (isRest(day)) return null
+        val lv = levelFor(day)
+        return if (iso) ExerciseData.isoWorkoutFor(lv) else ExerciseData.workoutFor(lv)
+    }
 }

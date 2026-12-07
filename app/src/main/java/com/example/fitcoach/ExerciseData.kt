@@ -84,7 +84,54 @@ object ExerciseData {
             "Giữ 1 giây rồi hạ xuống chậm."),
         "Dồn lực vào gót chân và cơ mông, không ưỡn lưng.")
 
-    val library = listOf(STAR, JUMP_SQUAT, SQUAT, LUNGE, REV_LUNGE, PUSHUP, PLANK, CLIMBER, CRUNCH, BRIDGE)
+    // ----- Bài tập TĨNH (isometric – giữ yên tư thế) -----
+
+    private val SIDE_PLANK = Exercise("Plank nghiêng (giữ)", "sideplank", R.drawable.ic_ex_plank,
+        listOf("Nằm nghiêng, chống một cẳng tay, khuỷu dưới vai.",
+            "Nâng hông lên cho thân thẳng một đường.",
+            "GIỮ YÊN. Hết nửa thời gian thì đổi bên."),
+        "Siết hông sườn và bụng. Đây là bài rất tốt cho cơ bụng bên.")
+
+    private val PLANK_HOLD = Exercise("Plank giữ", "plank", R.drawable.ic_ex_plank,
+        listOf("Chống hai cẳng tay và mũi chân, thân thẳng.",
+            "Siết chặt bụng và mông.",
+            "GIỮ YÊN suốt thời gian, thở đều."),
+        "Không võng lưng, không chổng mông. Nền tảng cho bụng phẳng.")
+
+    private val BRIDGE_HOLD = Exercise("Cầu mông (giữ)", "bridge", R.drawable.ic_ex_core,
+        listOf("Nằm ngửa, gập gối, chân đặt sàn.",
+            "Siết mông đẩy hông lên cao đến khi thân thẳng.",
+            "GIỮ YÊN ở đỉnh, siết chặt mông và bụng dưới."),
+        "Dồn lực vào gót chân, giữ bụng siết để ổn định cột sống.")
+
+    private val SUPERMAN = Exercise("Superman (giữ)", "superman", R.drawable.ic_ex_core,
+        listOf("Nằm sấp, duỗi thẳng tay ra trước.",
+            "Nâng đồng thời tay, ngực và chân khỏi sàn.",
+            "GIỮ YÊN, siết cơ lưng và mông."),
+        "Cân bằng cơ lưng với cơ bụng, giúp giữ dáng thẳng.")
+
+    private val DEAD_BUG = Exercise("Dead Bug (giữ)", "deadbug", R.drawable.ic_ex_core,
+        listOf("Nằm ngửa, tay vươn lên trần, gối gập 90°.",
+            "Ép lưng dưới sát sàn, siết bụng.",
+            "Duỗi chậm một tay + chân đối diện rồi giữ, đổi bên."),
+        "Giữ lưng dưới luôn chạm sàn — đây là chìa khóa cho bụng dưới.")
+
+    private val HIP_RAISE = Exercise("Nâng hông (giữ)", "hipraise", R.drawable.ic_ex_core,
+        listOf("Nằm ngửa, tay xuôi, gập gối nhẹ.",
+            "Dùng cơ bụng dưới cuộn hông nâng lên.",
+            "GIỮ ở đỉnh rồi hạ chậm, không lấy đà."),
+        "Tập trung vào vùng bụng dưới — nơi mỡ bụng hay đọng.")
+
+    private val SQUAT_HOLD = Exercise("Squat tĩnh (giữ tư thế)", "squat", R.drawable.ic_ex_squat,
+        listOf("Hạ xuống tư thế squat, đùi gần song song sàn.",
+            "Lưng thẳng, trọng tâm ở gót.",
+            "GIỮ YÊN tư thế suốt thời gian (giống wall sit)."),
+        "Đốt năng lượng mạnh mà khớp gối ít chịu sốc.")
+
+    val library = listOf(
+        STAR, JUMP_SQUAT, SQUAT, LUNGE, REV_LUNGE, PUSHUP, PLANK, CLIMBER, CRUNCH, BRIDGE,
+        PLANK_HOLD, SIDE_PLANK, BRIDGE_HOLD, SUPERMAN, DEAD_BUG, HIP_RAISE, SQUAT_HOLD
+    )
 
     val levelNames = listOf("Người mới", "Trung bình", "Nâng cao · Tăng tốc")
 
@@ -95,5 +142,15 @@ object ExerciseData {
             listOf(STAR, SQUAT, LUNGE, PUSHUP, CLIMBER, CRUNCH, BRIDGE, PLANK))
         else -> Workout(2, "HIIT tăng tốc", 3, 45, 10,
             listOf(STAR, JUMP_SQUAT, SQUAT, LUNGE, REV_LUNGE, PUSHUP, CLIMBER, CRUNCH, BRIDGE, PLANK))
+    }
+
+    /** Bài TĨNH (isometric) – giữ tư thế lâu, ít nhảy, thiên về bụng/lõi. */
+    fun isoWorkoutFor(level: Int): Workout = when (level.coerceIn(0, 2)) {
+        0 -> Workout(0, "Lõi tĩnh – người mới", 2, 25, 20,
+            listOf(PLANK_HOLD, BRIDGE_HOLD, DEAD_BUG, SQUAT_HOLD))
+        1 -> Workout(1, "Lõi tĩnh – trung bình", 3, 35, 18,
+            listOf(PLANK_HOLD, SIDE_PLANK, BRIDGE_HOLD, HIP_RAISE, SUPERMAN, SQUAT_HOLD))
+        else -> Workout(2, "Lõi tĩnh – nâng cao", 3, 45, 15,
+            listOf(PLANK_HOLD, SIDE_PLANK, BRIDGE_HOLD, DEAD_BUG, HIP_RAISE, SUPERMAN, SQUAT_HOLD))
     }
 }

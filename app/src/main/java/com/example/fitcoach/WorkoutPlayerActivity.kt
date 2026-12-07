@@ -54,7 +54,8 @@ class WorkoutPlayerActivity : Activity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         store = Store(this)
         val level = intent.getIntExtra("level", store.level)
-        val wk = ExerciseData.workoutFor(level)
+        val iso = intent.getBooleanExtra("iso", store.isoMode)
+        val wk = if (iso) ExerciseData.isoWorkoutFor(level) else ExerciseData.workoutFor(level)
         tone = try { ToneGenerator(AudioManager.STREAM_MUSIC, 90) } catch (_: Exception) { null }
 
         // Dựng chuỗi pha: mỗi vòng, mỗi động tác = tập + nghỉ (bỏ nghỉ ở pha cuối cùng)
