@@ -25,25 +25,29 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon --stacktrace 2>&1 | tee build.log
           exit ${PIPESTATUS[0]}
-      - name: Save result to branch
+
+      - name: Upload APK artifact
+        if: steps.build.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: SubLearn-apk
+          path: app/build/outputs/apk/release/*.apk
+
+      - name: Save log to branch
         if: always()
         run: |
           mkdir -p output
           rm -f output/*
           tail -n 400 build.log > output/build.log || true
+          SZ=""
           if [ "${{ steps.build.outcome }}" = "success" ]; then
-            cp app/build/outputs/apk/release/*.apk output/SubLearn.apk
-            echo success > output/status.txt
+            SZ=$(du -h app/build/outputs/apk/release/*.apk | cut -f1)
+            echo "success apk=$SZ" > output/status.txt
           else
             echo failure > output/status.txt
           fi
           git config user.name "github-actions"
           git config user.email "github-actions@users.noreply.github.com"
-          git add -f output
-          git commit -m "Build result: $(cat output/status.txt) [skip ci]" || true
-          git push
-      - uses: actions/upload-artifact@v4
-        if: steps.build.outcome == 'success'
-        with:
-          name: SubLearn-apk
-          path: app/build/outputs/apk/release/*.apk
+          git add -f output/build.log output/status.txt
+          git commit -m "Build result [skip ci]" || true
+          git push || true
