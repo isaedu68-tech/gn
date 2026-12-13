@@ -40,6 +40,9 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         store = Store(this)
         tts = Tts(this)
+        tts.onMissing = { lang -> runOnUiThread {
+            Toast.makeText(this, "Máy chưa có giọng đọc cho “$lang”. Vào Cài đặt → Ngôn ngữ & nhập liệu → Chuyển văn bản thành giọng nói để tải.", Toast.LENGTH_LONG).show()
+        } }
         CaptureService.onChanged = {
             val now = System.currentTimeMillis()
             if (now - lastRebuild > 1500) { lastRebuild = now; runOnUiThread { build() } }
@@ -95,11 +98,24 @@ class MainActivity : Activity() {
     private fun lineCard(text: String, trans: String): LinearLayout {
         val c = card().apply { layoutParams = cardLP() }
         c.addView(TextView(this).apply {
-            this.text = text; textSize = 16f; setTextColor(C.TEXT); setLineSpacing(dp(2).toFloat(), 1f)
+            this.text = text; textSize = store.textSize.toFloat(); setTextColor(store.textColor)
+            typeface = typefaceOf(store.fontKind); setLineSpacing(dp(2).toFloat(), 1f)
         })
+        val failed = trans.startsWith("[")
         c.addView(TextView(this).apply {
             this.text = if (trans.isBlank()) "(đang dịch…)" else trans
-            textSize = 14f; setTextColor(C.ACCENT); setPadding(0, dp(6), 0, 0); setLineSpacing(dp(2).toFloat(), 1f)
+            textSize = (store.textSize - 2).toFloat(); setTextColor(if (failed) 0xFFFF9F0A.toInt() else C.ACCENT)
+            typeface = typefaceOf(store.fontKind); setPadding(0, dp(6), 0, 0); setLineSpacing(dp(2).toFloat(), 1f)
+            if (failed || trans.isBlank()) {
+                isClickable = true
+                setOnClickListener {
+                    this.text = "(đang dịch lại…)"
+                    Translator.translate(text, store.srcLang, store.tgtLang) { tr ->
+                        store.updateTransWhere(text, tr ?: "[chưa dịch được – chạm để thử lại]")
+                        runOnUiThread { build() }
+                    }
+                }
+            }
         })
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(10), 0, 0) }
         row.addView(chip("▶ Nghe") { tts.speak(text, store.srcLang) })

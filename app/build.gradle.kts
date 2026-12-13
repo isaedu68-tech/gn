@@ -11,8 +11,8 @@ android {
         applicationId = "com.example.sublearn"
         minSdk = 24
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
 
@@ -38,7 +38,11 @@ android {
 
 dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
-    // OCR tải mô hình qua Google Play Services (APK nhẹ hơn nhiều)
+    // OCR tải mô hình qua Google Play Services (APK nhẹ); nhiều hệ chữ
     implementation("com.google.android.gms:play-services-mlkit-text-recognition:19.0.1")
+    implementation("com.google.android.gms:play-services-mlkit-text-recognition-chinese:16.0.1")
+    implementation("com.google.android.gms:play-services-mlkit-text-recognition-japanese:16.0.1")
+    implementation("com.google.android.gms:play-services-mlkit-text-recognition-korean:16.0.1")
+    implementation("com.google.android.gms:play-services-mlkit-text-recognition-devanagari:16.0.1")
     implementation("com.google.mlkit:translate:17.0.3")
 }

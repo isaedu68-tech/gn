@@ -28,6 +28,11 @@ import android.view.WindowManager
 import android.widget.TextView
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.TextRecognizer
+import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions
+import com.google.mlkit.vision.text.devanagari.DevanagariTextRecognizerOptions
+import com.google.mlkit.vision.text.japanese.JapaneseTextRecognizerOptions
+import com.google.mlkit.vision.text.korean.KoreanTextRecognizerOptions
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 
 class CaptureService : Service() {
@@ -48,7 +53,7 @@ class CaptureService : Service() {
     private var reader: ImageReader? = null
     private var vdisplay: VirtualDisplay? = null
     private val main = Handler(Looper.getMainLooper())
-    private val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+    private var recognizer: TextRecognizer? = null
     private var w = 720; private var h = 1280; private var dpi = 320
     private var busy = false
     private var lastLine = ""
@@ -70,6 +75,7 @@ class CaptureService : Service() {
         if (intent?.action == ACTION_STOP) { stopAll(); return START_NOT_STICKY }
         if (active) return START_STICKY
         store = Store(this)
+        recognizer = recognizerFor(store.srcLang)
         startForeground(NID, notif(),
             if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION else 0)
         try {
@@ -110,8 +116,9 @@ class CaptureService : Service() {
             img.close()
             val top = (h * 0.55).toInt()
             val sub = Bitmap.createBitmap(full, 0, top, w, h - top)
+            val rec = recognizer ?: run { busy = false; return }
             busy = true
-            recognizer.process(InputImage.fromBitmap(sub, 0))
+            rec.process(InputImage.fromBitmap(sub, 0))
                 .addOnSuccessListener { vt -> onText(vt.textBlocks.flatMap { it.lines }.map { it.text }) }
                 .addOnFailureListener { busy = false }
                 .addOnCompleteListener { busy = false }
@@ -130,7 +137,8 @@ class CaptureService : Service() {
         val index = store.lines().size - 1
         saved++; updateBadge(); onChanged?.invoke()
         Translator.translate(best, store.srcLang, store.tgtLang) { tr ->
-            if (tr != null) { store.setLineTrans(index, tr); onChanged?.invoke() }
+            store.setLineTrans(index, tr ?: "[chưa dịch được – chạm để thử lại]")
+            onChanged?.invoke()
         }
     }
 
@@ -187,7 +195,15 @@ class CaptureService : Service() {
 
     override fun onDestroy() {
         main.removeCallbacks(tick)
-        try { recognizer.close() } catch (_: Exception) {}
+        try { recognizer?.close() } catch (_: Exception) {}
         super.onDestroy()
+    }
+
+    private fun recognizerFor(lang: String): TextRecognizer = when (lang) {
+        "zh" -> TextRecognition.getClient(ChineseTextRecognizerOptions.Builder().build())
+        "ja" -> TextRecognition.getClient(JapaneseTextRecognizerOptions.Builder().build())
+        "ko" -> TextRecognition.getClient(KoreanTextRecognizerOptions.Builder().build())
+        "hi", "mr", "ne" -> TextRecognition.getClient(DevanagariTextRecognizerOptions.Builder().build())
+        else -> TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
     }
 }

@@ -21,6 +21,12 @@ object C {
 
 fun Context.dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
+fun typefaceOf(kind: String): Typeface = when (kind) {
+    "serif" -> Typeface.SERIF
+    "mono" -> Typeface.MONOSPACE
+    else -> Typeface.SANS_SERIF
+}
+
 fun Context.card(): LinearLayout = LinearLayout(this).apply {
     orientation = LinearLayout.VERTICAL
     background = GradientDrawable().apply { cornerRadius = dp(18).toFloat(); setColor(C.CARD) }
@@ -58,5 +64,3 @@ fun Context.ghostBtn(text: String, onClick: () -> Unit): Button = Button(this).a
     setOnClickListener { onClick() }
     layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(50)).apply { topMargin = dp(10) }
 }
-
-// build 1797126586
