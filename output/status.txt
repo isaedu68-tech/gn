@@ -1,1 +1,1 @@
-success apk=30M
+success 30M
