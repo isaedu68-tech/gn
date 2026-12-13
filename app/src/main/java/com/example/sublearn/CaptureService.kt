@@ -48,7 +48,7 @@ class CaptureService : Service() {
     private var reader: ImageReader? = null
     private var vdisplay: VirtualDisplay? = null
     private val main = Handler(Looper.getMainLooper())
-    private val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT)
+    private val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
     private var w = 720; private var h = 1280; private var dpi = 320
     private var busy = false
     private var lastLine = ""
