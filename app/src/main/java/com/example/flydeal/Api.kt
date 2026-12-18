@@ -15,12 +15,20 @@ data class FlightDeal(
     val flightNumber: String,
     val departureAt: String,
     val returnAt: String,
+    val departTime: String,
+    val arriveTime: String,
+    val durationMin: Int,
     val transfers: Int,
     val roundTrip: Boolean,
     val bookingUrl: String
 ) {
     val logoUrl: String
         get() = if (airline.isBlank()) "" else "https://pics.avs.io/al_square/80/80/${airline}.png"
+
+    val airlineName: String get() = Api.airlineName(airline)
+
+    val durationText: String
+        get() = if (durationMin > 0) "${durationMin / 60}h ${durationMin % 60}m" else ""
 }
 
 data class HotelDeal(
@@ -77,7 +85,10 @@ object Api {
         for (i in 0 until data.length()) {
             val o = data.getJSONObject(i)
             val link = o.optString("link", "")
+            val depRaw = o.optString("departure_at", "")
             val ret = o.optString("return_at", "").take(10)
+            val dur = o.optInt("duration", o.optInt("duration_to", 0))
+            val depTime = timeOf(depRaw)
             out.add(
                 FlightDeal(
                     origin = o.optString("origin", origin),
@@ -85,8 +96,11 @@ object Api {
                     price = o.optLong("price", 0L),
                     airline = o.optString("airline", ""),
                     flightNumber = o.optString("flight_number", ""),
-                    departureAt = o.optString("departure_at", "").take(10),
+                    departureAt = depRaw.take(10),
                     returnAt = ret,
+                    departTime = depTime,
+                    arriveTime = addMinutes(depTime, dur),
+                    durationMin = dur,
                     transfers = o.optInt("transfers", 0),
                     roundTrip = !oneWay && ret.isNotBlank(),
                     bookingUrl = buildFlightUrl(link, marker)
@@ -95,6 +109,35 @@ object Api {
         }
         return out
     }
+
+    private fun timeOf(iso: String): String {
+        // "2026-12-26T08:30:00+07:00" -> "08:30"
+        val t = iso.indexOf('T')
+        return if (t >= 0 && iso.length >= t + 6) iso.substring(t + 1, t + 6) else ""
+    }
+
+    private fun addMinutes(hhmm: String, minutes: Int): String {
+        if (hhmm.length < 5 || minutes <= 0) return ""
+        return try {
+            val h = hhmm.substring(0, 2).toInt()
+            val m = hhmm.substring(3, 5).toInt()
+            val total = h * 60 + m + minutes
+            val nh = (total / 60) % 24
+            val nm = total % 60
+            val next = total >= 24 * 60
+            String.format("%02d:%02d", nh, nm) + if (next) " +1" else ""
+        } catch (e: Exception) { "" }
+    }
+
+    private val AIRLINES = mapOf(
+        "VN" to "Vietnam Airlines", "VJ" to "VietJet Air", "QH" to "Bamboo Airways",
+        "BL" to "Pacific Airlines", "VU" to "Vietravel Airlines", "TG" to "Thai Airways",
+        "FD" to "Thai AirAsia", "AK" to "AirAsia", "SL" to "Thai Lion Air", "PG" to "Bangkok Airways",
+        "SQ" to "Singapore Airlines", "MH" to "Malaysia Airlines", "CX" to "Cathay Pacific",
+        "KE" to "Korean Air", "OZ" to "Asiana", "JL" to "Japan Airlines", "NH" to "ANA",
+        "CI" to "China Airlines", "BR" to "EVA Air", "QR" to "Qatar Airways", "EK" to "Emirates"
+    )
+    fun airlineName(code: String): String = AIRLINES[code.uppercase()] ?: code
 
     private fun buildFlightUrl(link: String, marker: String): String {
         if (link.isBlank()) return "https://www.aviasales.com/?marker=${enc(marker)}"

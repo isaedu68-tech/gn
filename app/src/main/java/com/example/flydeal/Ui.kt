@@ -23,6 +23,7 @@ object Theme {
     const val MUTED = 0xFF64748B.toInt()
     const val FAINT = 0xFF94A3B8.toInt()
     const val CORAL = 0xFFFB5D3C.toInt()
+    const val RED = 0xFFE11D48.toInt()
     const val GREEN = 0xFF16A34A.toInt()
     const val LINE = 0xFFE6EAF3.toInt()
     const val FIELDBG = 0xFFEEF2FB.toInt()

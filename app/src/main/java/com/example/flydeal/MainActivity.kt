@@ -408,48 +408,97 @@ class MainActivity : Activity() {
         runAsync({ Api.searchFlights(this, sOrigin, sDest, sMonth, sOneWay) }, { list ->
             container.removeAllViews()
             if (list.isEmpty()) { container.addView(hint("Không có kết quả cho tuyến/tháng này.")); return@runAsync }
-            container.addView(text("${list.size} chuyến · rẻ nhất trước", 13f, Theme.MUTED))
+            val maxP = list.maxOf { it.price }
+            container.addView(summaryBar(list))
             container.addView(vgap(10))
-            list.take(20).forEach { container.addView(flightCard(it)); container.addView(vgap(10)) }
+            container.addView(text("${list.size} kết quả · $sOrigin → $sDest · rẻ nhất trước", 13f, Theme.MUTED))
+            container.addView(vgap(10))
+            list.take(20).forEach { container.addView(flightCard(it, maxP)); container.addView(vgap(10)) }
         }, { e ->
             container.removeAllViews(); container.addView(hint(e.message ?: "Lỗi tải dữ liệu."))
         })
     }
 
-    private fun flightCard(d: FlightDeal): LinearLayout {
+    private fun summaryBar(list: List<FlightDeal>): LinearLayout {
+        val best = list.minByOrNull { it.price } ?: list.first()
+        val bar = LinearLayout(this)
+        bar.orientation = LinearLayout.HORIZONTAL
+        bar.background = rounded(Theme.CARD, dp(16).toFloat())
+        bar.setPadding(dp(14), dp(12), dp(14), dp(12))
+        bar.layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
+        fun cell(label: String, value: String, color: Int): LinearLayout {
+            val c = LinearLayout(this); c.orientation = LinearLayout.VERTICAL
+            c.addView(text(label, 10f, Theme.MUTED))
+            c.addView(text(value, 14f, color, true).also { it.setPadding(0, dp(3), 0, 0) })
+            return c
+        }
+        bar.addView(cell("NGÀY ĐI", if (best.departureAt.isNotBlank()) best.departureAt else sMonth, Theme.INK),
+            LinearLayout.LayoutParams(0, WRAP_CONTENT, 1.2f))
+        bar.addView(cell("GIÁ TỐT NHẤT", "${money.format(best.price)}đ", Theme.RED),
+            LinearLayout.LayoutParams(0, WRAP_CONTENT, 1.3f))
+        bar.addView(cell("LOẠI VÉ", if (sOneWay) "Một chiều" else "Khứ hồi", Theme.NAVY),
+            LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        return bar
+    }
+
+    private fun flightCard(d: FlightDeal, maxPrice: Long): LinearLayout {
         val c = card()
+        // Hàng 1: logo + tên hãng + số hiệu + badge tiết kiệm
         val top = LinearLayout(this); top.orientation = LinearLayout.HORIZONTAL; top.gravity = Gravity.CENTER_VERTICAL
         top.layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
-        // logo hãng bay
         val logo = ImageView(this)
         logo.background = rounded(Theme.FIELDBG, dp(9).toFloat())
         logo.setPadding(dp(5), dp(5), dp(5), dp(5))
         ImageLoader.load(d.logoUrl, logo)
-        top.addView(logo, LinearLayout.LayoutParams(dp(38), dp(38)).also { it.rightMargin = dp(10) })
-        val titleCol = LinearLayout(this); titleCol.orientation = LinearLayout.VERTICAL
-        titleCol.addView(text("${d.origin} → ${d.destination}", 15f, Theme.INK, true))
-        titleCol.addView(text(listOf(d.airline, d.flightNumber).filter { it.isNotBlank() }.joinToString(" · "), 12f, Theme.MUTED))
-        top.addView(titleCol, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        val stops = if (d.transfers == 0) "bay thẳng" else "${d.transfers} điểm dừng"
-        top.addView(text(stops, 11f, if (d.transfers == 0) Theme.GREEN else Theme.MUTED))
+        top.addView(logo, LinearLayout.LayoutParams(dp(34), dp(34)).also { it.rightMargin = dp(9) })
+        val nameCol = LinearLayout(this); nameCol.orientation = LinearLayout.VERTICAL
+        nameCol.addView(text(d.airlineName, 13f, Theme.INK, true))
+        nameCol.addView(text(listOf(d.airline, d.flightNumber).filter { it.isNotBlank() }.joinToString(" "), 11f, Theme.MUTED))
+        top.addView(nameCol, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        if (maxPrice > 0 && d.price < maxPrice) {
+            val pct = ((maxPrice - d.price) * 100 / maxPrice).toInt()
+            if (pct >= 3) top.addView(badge("Tiết kiệm $pct%", 0xFFE8F7EE.toInt(), Theme.GREEN))
+        }
         c.addView(top)
-        c.addView(vgap(8))
-        // thông tin chuyến: loại vé + ngày
-        val tripLabel = if (d.roundTrip) "Khứ hồi" else "Một chiều"
-        val dateLine = if (d.roundTrip && d.returnAt.isNotBlank()) "Đi ${d.departureAt} · Về ${d.returnAt}" else "Ngày đi ${d.departureAt}"
-        val info = LinearLayout(this); info.orientation = LinearLayout.HORIZONTAL; info.gravity = Gravity.CENTER_VERTICAL
-        info.layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
-        info.addView(badge(tripLabel, Theme.FIELDBG, Theme.NAVY))
-        info.addView(text(dateLine, 12f, Theme.MUTED).also { it.setPadding(dp(8), 0, 0, 0) })
-        c.addView(info)
         c.addView(vgap(12))
+        // Hàng 2: giờ đi — thời lượng/plane — giờ đến
+        val times = LinearLayout(this); times.orientation = LinearLayout.HORIZONTAL; times.gravity = Gravity.CENTER_VERTICAL
+        times.layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
+        val depCol = LinearLayout(this); depCol.orientation = LinearLayout.VERTICAL; depCol.gravity = Gravity.CENTER
+        depCol.addView(text(if (d.departTime.isNotBlank()) d.departTime else "--:--", 20f, Theme.INK, true))
+        depCol.addView(text(d.origin, 11f, Theme.MUTED))
+        times.addView(depCol)
+        // giữa
+        val mid = LinearLayout(this); mid.orientation = LinearLayout.VERTICAL; mid.gravity = Gravity.CENTER
+        if (d.durationText.isNotBlank()) mid.addView(text(d.durationText, 10f, Theme.MUTED).also { it.gravity = Gravity.CENTER })
+        val lineRow = LinearLayout(this); lineRow.orientation = LinearLayout.HORIZONTAL; lineRow.gravity = Gravity.CENTER_VERTICAL
+        lineRow.setPadding(0, dp(3), 0, dp(3))
+        val l1 = View(this); l1.setBackgroundColor(Theme.LINE)
+        lineRow.addView(l1, LinearLayout.LayoutParams(0, dp(1), 1f))
+        lineRow.addView(text("✈", 13f, Theme.BLUE).also { it.setPadding(dp(5), 0, dp(5), 0) })
+        val l2 = View(this); l2.setBackgroundColor(Theme.LINE)
+        lineRow.addView(l2, LinearLayout.LayoutParams(0, dp(1), 1f))
+        mid.addView(lineRow, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        val stops = if (d.transfers == 0) "Bay thẳng" else "${d.transfers} điểm dừng"
+        mid.addView(text(stops, 10f, if (d.transfers == 0) Theme.GREEN else Theme.MUTED).also { it.gravity = Gravity.CENTER })
+        times.addView(mid, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).also { it.leftMargin = dp(12); it.rightMargin = dp(12) })
+        val arrCol = LinearLayout(this); arrCol.orientation = LinearLayout.VERTICAL; arrCol.gravity = Gravity.CENTER
+        arrCol.addView(text(if (d.arriveTime.isNotBlank()) d.arriveTime else "--:--", 20f, Theme.INK, true))
+        arrCol.addView(text(d.destination, 11f, Theme.MUTED))
+        times.addView(arrCol)
+        c.addView(times)
+        c.addView(vgap(12))
+        val div = View(this); div.setBackgroundColor(0xFFF1F4FA.toInt())
+        c.addView(div, LinearLayout.LayoutParams(MATCH_PARENT, dp(1)))
+        c.addView(vgap(12))
+        // Hàng 3: giá + nút đặt
         val bottom = LinearLayout(this); bottom.orientation = LinearLayout.HORIZONTAL; bottom.gravity = Gravity.CENTER_VERTICAL
         bottom.layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
         val priceCol = LinearLayout(this); priceCol.orientation = LinearLayout.VERTICAL
-        priceCol.addView(text("${money.format(d.price)}đ", 20f, Theme.NAVY, true))
-        priceCol.addView(text(if (d.roundTrip) "tổng khứ hồi" else "một chiều", 11f, Theme.MUTED))
+        priceCol.addView(text("Giá chỉ từ", 11f, Theme.MUTED))
+        priceCol.addView(text("${money.format(d.price)}đ", 19f, Theme.RED, true))
         bottom.addView(priceCol, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        bottom.addView(inlineButton("Đặt vé") { openUrl(d.bookingUrl) })
+        bottom.addView(inlineButton("Đặt vé  ›") { openUrl(d.bookingUrl) })
         c.addView(bottom)
         return c
     }
@@ -489,7 +538,7 @@ class MainActivity : Activity() {
         runAsync({ Api.searchHotels(this, sCity, checkIn, checkOut) }, { list ->
             container.removeAllViews()
             if (list.isEmpty()) { container.addView(hint("Không có khách sạn cho tìm kiếm này.")); return@runAsync }
-            container.addView(text("${list.size} khách sạn · giá tốt nhất", 13f, Theme.MUTED))
+            container.addView(text("${list.size} khách sạn · Gợi ý tốt nhất", 13f, Theme.MUTED))
             container.addView(vgap(10))
             list.take(25).forEach { container.addView(hotelCard(it)); container.addView(vgap(10)) }
         }, { e ->
@@ -499,30 +548,32 @@ class MainActivity : Activity() {
 
     private fun hotelCard(h: HotelDeal): LinearLayout {
         val c = LinearLayout(this)
-        c.orientation = LinearLayout.VERTICAL
-        c.background = rounded(Theme.CARD, dp(18).toFloat())
+        c.orientation = LinearLayout.HORIZONTAL
+        c.background = rounded(Theme.CARD, dp(16).toFloat())
+        c.setPadding(dp(10), dp(10), dp(12), dp(10))
         c.layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
-        // ảnh khách sạn
         val photo = ImageView(this)
         photo.scaleType = ImageView.ScaleType.CENTER_CROP
-        photo.setBackgroundColor(0xFFDDE7F5.toInt())
-        c.addView(photo, LinearLayout.LayoutParams(MATCH_PARENT, dp(120)))
+        photo.background = rounded(0xFFDDE7F5.toInt(), dp(12).toFloat())
+        photo.clipToOutline = true
+        c.addView(photo, LinearLayout.LayoutParams(dp(100), dp(112)).also { it.rightMargin = dp(12) })
         ImageLoader.load(h.photoUrl, photo)
-        val pad = LinearLayout(this); pad.orientation = LinearLayout.VERTICAL
-        pad.setPadding(dp(14), dp(13), dp(14), dp(14))
-        pad.addView(text(h.name, 14f, Theme.INK, true))
-        val meta = (if (h.stars > 0) "${h.stars}★ · " else "") + h.location
-        pad.addView(text(meta, 12f, Theme.MUTED))
-        pad.addView(vgap(10))
+        val info = LinearLayout(this); info.orientation = LinearLayout.VERTICAL
+        val nameT = text(h.name, 14f, Theme.INK, true); nameT.maxLines = 2
+        info.addView(nameT)
+        info.addView(vgap(3))
+        if (h.stars > 0) info.addView(text("★".repeat(h.stars.coerceIn(1, 5)), 12f, 0xFFF5A623.toInt()))
+        info.addView(text(h.location, 12f, Theme.MUTED))
+        info.addView(vgap(10))
         val bottom = LinearLayout(this); bottom.orientation = LinearLayout.HORIZONTAL; bottom.gravity = Gravity.CENTER_VERTICAL
         bottom.layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
         val priceCol = LinearLayout(this); priceCol.orientation = LinearLayout.VERTICAL
-        priceCol.addView(text(if (h.price > 0) "${money.format(h.price)}đ" else "Xem giá", 17f, Theme.NAVY, true))
-        priceCol.addView(text("mỗi đêm", 11f, Theme.MUTED))
+        priceCol.addView(text("Giá mỗi đêm", 10f, Theme.MUTED))
+        priceCol.addView(text(if (h.price > 0) "${money.format(h.price)} VND" else "Xem giá", 14f, Theme.NAVY, true))
         bottom.addView(priceCol, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         bottom.addView(inlineButton("Đặt phòng") { openUrl(h.bookingUrl) })
-        pad.addView(bottom)
-        c.addView(pad)
+        info.addView(bottom)
+        c.addView(info, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         return c
     }
 
