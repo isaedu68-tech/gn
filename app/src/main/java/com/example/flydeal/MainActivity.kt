@@ -66,7 +66,7 @@ class MainActivity : Activity() {
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
         }
-        if (Store.hasToken(this)) AlertWorker.schedule(this)
+        if (Store.hasToken(this)) PriceMonitorService.ensureRunning(this)
     }
 
     // ------------------------------------------------- Nav
@@ -458,7 +458,11 @@ class MainActivity : Activity() {
                 del.setTextColor(Theme.CORAL)
                 del.setTypeface(Typeface.DEFAULT, Typeface.BOLD)
                 val idx = i
-                del.setOnClickListener { Store.removeWatch(this, idx); showScreen(3) }
+                del.setOnClickListener {
+                    Store.removeWatch(this, idx)
+                    if (Store.watches(this).length() == 0) PriceMonitorService.stop(this)
+                    showScreen(3)
+                }
                 c.addView(del)
                 body.addView(c); body.addView(vgap(10))
             }
@@ -486,7 +490,7 @@ class MainActivity : Activity() {
                 val m = e3.text.toString().trim().ifBlank { ymNow() }
                 val tg = e4.text.toString().trim().toLongOrNull() ?: 0L
                 Store.addWatch(this, o, d, m, tg)
-                AlertWorker.schedule(this)
+                PriceMonitorService.ensureRunning(this)
                 toast("Đã thêm tuyến theo dõi")
                 showScreen(3)
             }
@@ -525,7 +529,7 @@ class MainActivity : Activity() {
             toast("Đang kiểm tra…")
             runAsync({ Api.searchFlights(this, "SGN", "BKK", ymNow()) }, {
                 toast("Kết nối thành công")
-                AlertWorker.schedule(this)
+                PriceMonitorService.ensureRunning(this)
                 showScreen(4)
             }, { e -> toast("Lỗi: ${e.message?.take(60)}") })
         })
