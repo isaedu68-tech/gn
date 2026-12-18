@@ -14,15 +14,21 @@ data class FlightDeal(
     val airline: String,
     val flightNumber: String,
     val departureAt: String,
+    val returnAt: String,
     val transfers: Int,
+    val roundTrip: Boolean,
     val bookingUrl: String
-)
+) {
+    val logoUrl: String
+        get() = if (airline.isBlank()) "" else "https://pics.avs.io/al_square/80/80/${airline}.png"
+}
 
 data class HotelDeal(
     val name: String,
     val stars: Int,
     val price: Long,
     val location: String,
+    val photoUrl: String,
     val bookingUrl: String
 )
 
@@ -50,7 +56,7 @@ object Api {
     }
 
     // ---------------- VÉ MÁY BAY (Aviasales Data API v3) ----------------
-    fun searchFlights(ctx: Context, origin: String, dest: String, month: String): List<FlightDeal> {
+    fun searchFlights(ctx: Context, origin: String, dest: String, month: String, oneWay: Boolean = true): List<FlightDeal> {
         val token = Store.token(ctx)
         val marker = Store.marker(ctx)
         val cur = Store.currency(ctx)
@@ -59,7 +65,7 @@ object Api {
         val url = "https://api.travelpayouts.com/aviasales/v3/prices_for_dates" +
             "?origin=${enc(origin.uppercase())}&destination=${enc(dest.uppercase())}" +
             "&departure_at=${enc(month)}&currency=${enc(cur)}" +
-            "&sorting=price&direct=false&one_way=true&limit=30&page=1" +
+            "&sorting=price&direct=false&one_way=$oneWay&limit=30&page=1" +
             "&token=${enc(token)}"
 
         val body = httpGet(url, token)
@@ -71,6 +77,7 @@ object Api {
         for (i in 0 until data.length()) {
             val o = data.getJSONObject(i)
             val link = o.optString("link", "")
+            val ret = o.optString("return_at", "").take(10)
             out.add(
                 FlightDeal(
                     origin = o.optString("origin", origin),
@@ -79,7 +86,9 @@ object Api {
                     airline = o.optString("airline", ""),
                     flightNumber = o.optString("flight_number", ""),
                     departureAt = o.optString("departure_at", "").take(10),
+                    returnAt = ret,
                     transfers = o.optInt("transfers", 0),
+                    roundTrip = !oneWay && ret.isNotBlank(),
                     bookingUrl = buildFlightUrl(link, marker)
                 )
             )
@@ -110,7 +119,8 @@ object Api {
         val url = "https://engine.hotellook.com/api/v2/cache.json" +
             "?location=${enc(city)}&currency=${enc(cur)}" +
             "&checkIn=${enc(checkIn)}&checkOut=${enc(checkOut)}" +
-            "&limit=30&token=${enc(token)}"
+            "&adults=2&limit=30&token=${enc(token)}" +
+            if (marker.isBlank()) "" else "&marker=${enc(marker)}"
 
         val body = httpGet(url, token)
         val arr = JSONArray(body)
@@ -120,12 +130,15 @@ object Api {
             val name = o.optString("hotelName", "")
             if (name.isBlank()) continue
             val locName = o.optJSONObject("location")?.optString("name") ?: city
+            val id = o.optLong("hotelId", 0L)
+            val photo = if (id > 0) "https://photo.hotellook.com/image_v2/limit/${id}_0/320/240.auto" else ""
             out.add(
                 HotelDeal(
                     name = name,
                     stars = o.optInt("stars", 0),
                     price = o.optDouble("priceFrom", 0.0).toLong(),
                     location = locName,
+                    photoUrl = photo,
                     bookingUrl = buildHotelUrl(city, checkIn, checkOut, marker)
                 )
             )

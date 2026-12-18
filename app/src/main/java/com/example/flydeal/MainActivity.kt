@@ -2,6 +2,7 @@ package com.example.flydeal
 
 import android.Manifest
 import android.app.Activity
+import android.app.DatePickerDialog
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -16,6 +17,7 @@ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -44,6 +46,7 @@ class MainActivity : Activity() {
     private var sDest = "BKK"
     private var sMonth = ymNow()
     private var sCity = "Bangkok"
+    private var sOneWay = true
 
     private val money = NumberFormat.getInstance(Locale("vi", "VN"))
 
@@ -168,6 +171,71 @@ class MainActivity : Activity() {
         }.start()
     }
 
+    // Nút nhỏ (inline), không chiếm hết chiều ngang
+    private fun inlineButton(label: String, onClick: () -> Unit): TextView {
+        val b = primaryButton(label, onClick)
+        b.setPadding(dp(20), dp(10), dp(20), dp(10))
+        b.layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT)
+        return b
+    }
+
+    // Gắn bộ chọn ngày vào ô nhập. monthOnly=true -> YYYY-MM, ngược lại YYYY-MM-DD
+    private fun attachDatePicker(e: EditText, monthOnly: Boolean) {
+        e.isFocusable = false
+        e.isClickable = true
+        e.setOnClickListener {
+            val cal = Calendar.getInstance()
+            try {
+                val parts = e.text.toString().split("-")
+                if (parts.size >= 2) { cal.set(Calendar.YEAR, parts[0].toInt()); cal.set(Calendar.MONTH, parts[1].toInt() - 1) }
+                if (parts.size >= 3) cal.set(Calendar.DAY_OF_MONTH, parts[2].toInt())
+            } catch (_: Exception) {}
+            val dlg = DatePickerDialog(this, { _, y, m, d ->
+                e.setText(if (monthOnly) String.format("%04d-%02d", y, m + 1) else String.format("%04d-%02d-%02d", y, m + 1, d))
+            }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH))
+            dlg.datePicker.minDate = System.currentTimeMillis() - 1000
+            dlg.show()
+        }
+    }
+
+    // Nút đảo chiều điểm đi/điểm đến
+    private fun swapButton(fromE: EditText, toE: EditText): TextView {
+        val b = TextView(this)
+        b.text = "⇅"
+        b.textSize = 20f
+        b.setTextColor(Theme.BLUE)
+        b.setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+        b.gravity = Gravity.CENTER
+        b.background = rounded(Theme.FIELDBG, dp(12).toFloat())
+        b.setOnClickListener {
+            val tmp = fromE.text.toString(); fromE.setText(toE.text.toString()); toE.setText(tmp)
+        }
+        b.layoutParams = LinearLayout.LayoutParams(dp(46), dp(46))
+        return b
+    }
+
+    // Bộ chọn Một chiều / Khứ hồi
+    private fun tripToggle(): LinearLayout {
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.background = rounded(Theme.FIELDBG, dp(12).toFloat())
+        row.setPadding(dp(4), dp(4), dp(4), dp(4))
+        row.layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
+        val labels = listOf("Một chiều", "Khứ hồi")
+        labels.forEachIndexed { i, label ->
+            val active = (i == 0) == sOneWay
+            val t = text(label, 13f, if (active) Color.WHITE else Theme.MUTED, active)
+            t.gravity = Gravity.CENTER
+            t.setPadding(0, dp(9), 0, dp(9))
+            if (active) t.background = rounded(Theme.BLUE, dp(9).toFloat())
+            t.setOnClickListener {
+                if (sOneWay != (i == 0)) { sOneWay = (i == 0); showScreen(1) }
+            }
+            row.addView(t, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        }
+        return row
+    }
+
     // ------------------------------------------------- HOME
     private fun homeScreen(): View {
         val col = LinearLayout(this)
@@ -194,10 +262,16 @@ class MainActivity : Activity() {
         sc.addView(text("Tìm vé máy bay", 15f, Theme.INK, true))
         sc.addView(vgap(12))
         val (fromBox, fromE) = field("Điểm đi (mã sân bay)", "VD: SGN", sOrigin)
-        sc.addView(fromBox); sc.addView(vgap(9))
         val (toBox, toE) = field("Điểm đến (mã sân bay)", "VD: BKK", sDest)
-        sc.addView(toBox); sc.addView(vgap(9))
-        val (mBox, mE) = field("Tháng đi (YYYY-MM)", "VD: $sMonth", sMonth)
+        val rowFT = LinearLayout(this)
+        rowFT.orientation = LinearLayout.HORIZONTAL
+        rowFT.gravity = Gravity.CENTER_VERTICAL
+        rowFT.layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
+        rowFT.addView(fromBox, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        rowFT.addView(swapButton(fromE, toE), LinearLayout.LayoutParams(dp(46), dp(46)).also { it.leftMargin = dp(8); it.rightMargin = dp(8) })
+        rowFT.addView(toBox, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        sc.addView(rowFT); sc.addView(vgap(9))
+        val (mBox, mE) = field("Tháng đi", "VD: $sMonth", sMonth); attachDatePicker(mE, true)
         sc.addView(mBox); sc.addView(vgap(14))
         sc.addView(primaryButton("Tìm chuyến bay") {
             sOrigin = fromE.text.toString().trim().ifBlank { "SGN" }
@@ -296,14 +370,16 @@ class MainActivity : Activity() {
 
         val body = column()
         val sc = card()
+        sc.addView(tripToggle()); sc.addView(vgap(12))
         val (fromBox, fromE) = field("Điểm đi", "SGN", sOrigin)
         val (toBox, toE) = field("Điểm đến", "BKK", sDest)
-        val (mBox, mE) = field("Tháng (YYYY-MM)", sMonth, sMonth)
+        val (mBox, mE) = field("Tháng đi", sMonth, sMonth); attachDatePicker(mE, true)
         val rowTop = LinearLayout(this)
         rowTop.orientation = LinearLayout.HORIZONTAL
+        rowTop.gravity = Gravity.CENTER_VERTICAL
         rowTop.layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
         rowTop.addView(fromBox, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        rowTop.addView(View(this), LinearLayout.LayoutParams(dp(10), 1))
+        rowTop.addView(swapButton(fromE, toE), LinearLayout.LayoutParams(dp(46), dp(46)).also { it.leftMargin = dp(8); it.rightMargin = dp(8) })
         rowTop.addView(toBox, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         sc.addView(rowTop); sc.addView(vgap(9))
         sc.addView(mBox); sc.addView(vgap(12))
@@ -329,7 +405,7 @@ class MainActivity : Activity() {
         container.removeAllViews()
         if (!Store.hasToken(this)) { container.addView(hint("Vào Cài đặt để nhập API token trước khi tìm.")); return }
         container.addView(text("Đang tìm…", 13f, Theme.MUTED))
-        runAsync({ Api.searchFlights(this, sOrigin, sDest, sMonth) }, { list ->
+        runAsync({ Api.searchFlights(this, sOrigin, sDest, sMonth, sOneWay) }, { list ->
             container.removeAllViews()
             if (list.isEmpty()) { container.addView(hint("Không có kết quả cho tuyến/tháng này.")); return@runAsync }
             container.addView(text("${list.size} chuyến · rẻ nhất trước", 13f, Theme.MUTED))
@@ -344,18 +420,36 @@ class MainActivity : Activity() {
         val c = card()
         val top = LinearLayout(this); top.orientation = LinearLayout.HORIZONTAL; top.gravity = Gravity.CENTER_VERTICAL
         top.layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
-        top.addView(text("${d.origin} → ${d.destination}", 15f, Theme.INK, true), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        // logo hãng bay
+        val logo = ImageView(this)
+        logo.background = rounded(Theme.FIELDBG, dp(9).toFloat())
+        logo.setPadding(dp(5), dp(5), dp(5), dp(5))
+        ImageLoader.load(d.logoUrl, logo)
+        top.addView(logo, LinearLayout.LayoutParams(dp(38), dp(38)).also { it.rightMargin = dp(10) })
+        val titleCol = LinearLayout(this); titleCol.orientation = LinearLayout.VERTICAL
+        titleCol.addView(text("${d.origin} → ${d.destination}", 15f, Theme.INK, true))
+        titleCol.addView(text(listOf(d.airline, d.flightNumber).filter { it.isNotBlank() }.joinToString(" · "), 12f, Theme.MUTED))
+        top.addView(titleCol, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         val stops = if (d.transfers == 0) "bay thẳng" else "${d.transfers} điểm dừng"
         top.addView(text(stops, 11f, if (d.transfers == 0) Theme.GREEN else Theme.MUTED))
         c.addView(top)
-        c.addView(text(listOf(d.airline, d.flightNumber, d.departureAt).filter { it.isNotBlank() }.joinToString(" · "), 12f, Theme.MUTED))
-        c.addView(vgap(10))
+        c.addView(vgap(8))
+        // thông tin chuyến: loại vé + ngày
+        val tripLabel = if (d.roundTrip) "Khứ hồi" else "Một chiều"
+        val dateLine = if (d.roundTrip && d.returnAt.isNotBlank()) "Đi ${d.departureAt} · Về ${d.returnAt}" else "Ngày đi ${d.departureAt}"
+        val info = LinearLayout(this); info.orientation = LinearLayout.HORIZONTAL; info.gravity = Gravity.CENTER_VERTICAL
+        info.layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
+        info.addView(badge(tripLabel, Theme.FIELDBG, Theme.NAVY))
+        info.addView(text(dateLine, 12f, Theme.MUTED).also { it.setPadding(dp(8), 0, 0, 0) })
+        c.addView(info)
+        c.addView(vgap(12))
         val bottom = LinearLayout(this); bottom.orientation = LinearLayout.HORIZONTAL; bottom.gravity = Gravity.CENTER_VERTICAL
         bottom.layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
-        bottom.addView(text("${money.format(d.price)}đ", 18f, Theme.NAVY, true), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        val book = primaryButton("Đặt vé") { openUrl(d.bookingUrl) }
-        book.setPadding(dp(20), dp(10), dp(20), dp(10))
-        bottom.addView(book)
+        val priceCol = LinearLayout(this); priceCol.orientation = LinearLayout.VERTICAL
+        priceCol.addView(text("${money.format(d.price)}đ", 20f, Theme.NAVY, true))
+        priceCol.addView(text(if (d.roundTrip) "tổng khứ hồi" else "một chiều", 11f, Theme.MUTED))
+        bottom.addView(priceCol, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        bottom.addView(inlineButton("Đặt vé") { openUrl(d.bookingUrl) })
         c.addView(bottom)
         return c
     }
@@ -368,8 +462,8 @@ class MainActivity : Activity() {
         val body = column()
         val sc = card()
         val (cityBox, cityE) = field("Thành phố", "Bangkok", sCity)
-        val (inBox, inE) = field("Nhận phòng (YYYY-MM-DD)", dPlus(7), dPlus(7))
-        val (outBox, outE) = field("Trả phòng (YYYY-MM-DD)", dPlus(9), dPlus(9))
+        val (inBox, inE) = field("Nhận phòng", dPlus(7), dPlus(7)); attachDatePicker(inE, false)
+        val (outBox, outE) = field("Trả phòng", dPlus(9), dPlus(9)); attachDatePicker(outE, false)
         sc.addView(cityBox); sc.addView(vgap(9))
         val rowD = LinearLayout(this); rowD.orientation = LinearLayout.HORIZONTAL
         rowD.layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
@@ -404,19 +498,31 @@ class MainActivity : Activity() {
     }
 
     private fun hotelCard(h: HotelDeal): LinearLayout {
-        val c = card()
-        c.addView(text(h.name, 14f, Theme.INK, true))
+        val c = LinearLayout(this)
+        c.orientation = LinearLayout.VERTICAL
+        c.background = rounded(Theme.CARD, dp(18).toFloat())
+        c.layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
+        // ảnh khách sạn
+        val photo = ImageView(this)
+        photo.scaleType = ImageView.ScaleType.CENTER_CROP
+        photo.setBackgroundColor(0xFFDDE7F5.toInt())
+        c.addView(photo, LinearLayout.LayoutParams(MATCH_PARENT, dp(120)))
+        ImageLoader.load(h.photoUrl, photo)
+        val pad = LinearLayout(this); pad.orientation = LinearLayout.VERTICAL
+        pad.setPadding(dp(14), dp(13), dp(14), dp(14))
+        pad.addView(text(h.name, 14f, Theme.INK, true))
         val meta = (if (h.stars > 0) "${h.stars}★ · " else "") + h.location
-        c.addView(text(meta, 12f, Theme.MUTED))
-        c.addView(vgap(10))
+        pad.addView(text(meta, 12f, Theme.MUTED))
+        pad.addView(vgap(10))
         val bottom = LinearLayout(this); bottom.orientation = LinearLayout.HORIZONTAL; bottom.gravity = Gravity.CENTER_VERTICAL
         bottom.layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
-        val price = if (h.price > 0) "${money.format(h.price)}đ" else "Xem giá"
-        bottom.addView(text(price, 17f, Theme.NAVY, true), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        val book = primaryButton("Đặt phòng") { openUrl(h.bookingUrl) }
-        book.setPadding(dp(18), dp(10), dp(18), dp(10))
-        bottom.addView(book)
-        c.addView(bottom)
+        val priceCol = LinearLayout(this); priceCol.orientation = LinearLayout.VERTICAL
+        priceCol.addView(text(if (h.price > 0) "${money.format(h.price)}đ" else "Xem giá", 17f, Theme.NAVY, true))
+        priceCol.addView(text("mỗi đêm", 11f, Theme.MUTED))
+        bottom.addView(priceCol, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        bottom.addView(inlineButton("Đặt phòng") { openUrl(h.bookingUrl) })
+        pad.addView(bottom)
+        c.addView(pad)
         return c
     }
 
