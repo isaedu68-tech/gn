@@ -1,0 +1,52 @@
+name: Build FlyDeal APK
+
+on:
+  push:
+    branches: [flydeal]
+    paths-ignore: ["output/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Build APK
+        id: build
+        continue-on-error: true
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon --stacktrace 2>&1 | tee build.log
+          exit ${PIPESTATUS[0]}
+
+      - name: Upload APK artifact
+        if: steps.build.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: FlyDeal-apk
+          path: app/build/outputs/apk/release/*.apk
+
+      - name: Save log to branch
+        if: always()
+        run: |
+          mkdir -p output
+          rm -f output/*
+          tail -n 400 build.log > output/build.log || true
+          if [ "${{ steps.build.outcome }}" = "success" ]; then
+            cp app/build/outputs/apk/release/*.apk output/FlyDeal.apk
+            echo "success $(du -h output/FlyDeal.apk | cut -f1)" > output/status.txt
+          else
+            echo failure > output/status.txt
+          fi
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add -f output
+          git commit -m "Build result [skip ci]" || true
+          git push || true

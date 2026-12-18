@@ -1,0 +1,551 @@
+package com.example.flydeal
+
+import android.Manifest
+import android.app.Activity
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.Typeface
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.text.InputType
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import java.text.NumberFormat
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
+import com.example.flydeal.Ui.badge
+import com.example.flydeal.Ui.card
+import com.example.flydeal.Ui.dp
+import com.example.flydeal.Ui.field
+import com.example.flydeal.Ui.primaryButton
+import com.example.flydeal.Ui.rounded
+import com.example.flydeal.Ui.text
+import com.example.flydeal.Ui.vgap
+
+class MainActivity : Activity() {
+
+    private lateinit var content: FrameLayout
+    private lateinit var nav: LinearLayout
+    private var current = 0
+
+    // Trạng thái tìm kiếm dùng chung
+    private var sOrigin = "SGN"
+    private var sDest = "BKK"
+    private var sMonth = ymNow()
+    private var sCity = "Bangkok"
+
+    private val money = NumberFormat.getInstance(Locale("vi", "VN"))
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val root = LinearLayout(this)
+        root.orientation = LinearLayout.VERTICAL
+        root.setBackgroundColor(Theme.BG)
+
+        content = FrameLayout(this)
+        root.addView(content, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+
+        nav = buildNav()
+        root.addView(nav, LinearLayout.LayoutParams(MATCH_PARENT, dp(64)))
+
+        setContentView(root)
+        showScreen(0)
+
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+        }
+        if (Store.hasToken(this)) AlertWorker.schedule(this)
+    }
+
+    // ------------------------------------------------- Nav
+    private fun buildNav(): LinearLayout {
+        val bar = LinearLayout(this)
+        bar.orientation = LinearLayout.HORIZONTAL
+        bar.setBackgroundColor(Color.WHITE)
+        bar.gravity = Gravity.CENTER
+        val labels = listOf("Trang chủ", "Vé", "Khách sạn", "Báo deal", "Cài đặt")
+        labels.forEachIndexed { i, label ->
+            val item = LinearLayout(this)
+            item.orientation = LinearLayout.VERTICAL
+            item.gravity = Gravity.CENTER
+            val dot = View(this)
+            dot.background = rounded(Theme.BLUE, dp(5).toFloat())
+            item.addView(dot, LinearLayout.LayoutParams(dp(8), dp(8)))
+            val t = text(label, 11f, Theme.FAINT)
+            t.setPadding(0, dp(5), 0, 0)
+            item.addView(t)
+            item.setOnClickListener { showScreen(i) }
+            item.tag = Pair(dot, t)
+            bar.addView(item, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        }
+        return bar
+    }
+
+    private fun refreshNav() {
+        for (i in 0 until nav.childCount) {
+            val item = nav.getChildAt(i)
+            @Suppress("UNCHECKED_CAST")
+            val (dot, t) = item.tag as Pair<View, TextView>
+            val active = i == current
+            dot.background = rounded(if (active) Theme.BLUE else Color.TRANSPARENT, dp(5).toFloat())
+            t.setTextColor(if (active) Theme.BLUE else Theme.FAINT)
+            t.setTypeface(Typeface.DEFAULT, if (active) Typeface.BOLD else Typeface.NORMAL)
+        }
+    }
+
+    private fun showScreen(i: Int) {
+        current = i
+        content.removeAllViews()
+        val v = when (i) {
+            0 -> homeScreen()
+            1 -> flightsScreen()
+            2 -> hotelsScreen()
+            3 -> alertsScreen()
+            else -> settingsScreen()
+        }
+        content.addView(v, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        refreshNav()
+    }
+
+    // ------------------------------------------------- Shared pieces
+    private fun header(title: String, subtitle: String): LinearLayout {
+        val h = LinearLayout(this)
+        h.orientation = LinearLayout.VERTICAL
+        h.setBackgroundColor(Theme.NAVY)
+        h.setPadding(dp(20), dp(22), dp(20), dp(20))
+        h.layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
+        val t = text(title, 20f, Color.WHITE, true)
+        h.addView(t)
+        if (subtitle.isNotBlank()) {
+            val s = text(subtitle, 12.5f, 0xFFAFC0E8.toInt())
+            s.setPadding(0, dp(4), 0, 0)
+            h.addView(s)
+        }
+        return h
+    }
+
+    private fun scroller(inner: View): ScrollView {
+        val sv = ScrollView(this)
+        sv.isFillViewport = true
+        inner.layoutParams = FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
+        sv.addView(inner)
+        return sv
+    }
+
+    private fun column(padTop: Int = 16): LinearLayout {
+        val l = LinearLayout(this)
+        l.orientation = LinearLayout.VERTICAL
+        l.setPadding(dp(16), dp(padTop), dp(16), dp(20))
+        l.layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
+        return l
+    }
+
+    private fun openUrl(url: String) {
+        try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+        catch (e: Exception) { toast("Không mở được liên kết") }
+    }
+
+    private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
+
+    private fun <T> runAsync(work: () -> T, onOk: (T) -> Unit, onErr: (Exception) -> Unit) {
+        Thread {
+            try { val r = work(); runOnUiThread { onOk(r) } }
+            catch (e: Exception) { runOnUiThread { onErr(e) } }
+        }.start()
+    }
+
+    // ------------------------------------------------- HOME
+    private fun homeScreen(): View {
+        val col = LinearLayout(this)
+        col.orientation = LinearLayout.VERTICAL
+
+        // header
+        val head = LinearLayout(this)
+        head.orientation = LinearLayout.VERTICAL
+        head.gravity = Gravity.CENTER_HORIZONTAL
+        head.setBackgroundColor(Theme.NAVY)
+        head.setPadding(dp(20), dp(24), dp(20), dp(26))
+        head.layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
+        head.addView(text("FlyDeal", 22f, Color.WHITE, true))
+        val tag = text("DU LỊCH THÔNG MINH", 10f, 0xFF9FB4E6.toInt())
+        tag.letterSpacing = 0.25f
+        tag.setPadding(0, dp(4), 0, 0)
+        head.addView(tag)
+        col.addView(head)
+
+        val body = column(16)
+
+        // search card
+        val sc = card()
+        sc.addView(text("Tìm vé máy bay", 15f, Theme.INK, true))
+        sc.addView(vgap(12))
+        val (fromBox, fromE) = field("Điểm đi (mã sân bay)", "VD: SGN", sOrigin)
+        sc.addView(fromBox); sc.addView(vgap(9))
+        val (toBox, toE) = field("Điểm đến (mã sân bay)", "VD: BKK", sDest)
+        sc.addView(toBox); sc.addView(vgap(9))
+        val (mBox, mE) = field("Tháng đi (YYYY-MM)", "VD: $sMonth", sMonth)
+        sc.addView(mBox); sc.addView(vgap(14))
+        sc.addView(primaryButton("Tìm chuyến bay") {
+            sOrigin = fromE.text.toString().trim().ifBlank { "SGN" }
+            sDest = toE.text.toString().trim().ifBlank { "BKK" }
+            sMonth = mE.text.toString().trim().ifBlank { ymNow() }
+            showScreen(1)
+        })
+        body.addView(sc)
+        body.addView(vgap(14))
+
+        // explore banner
+        val banner = LinearLayout(this)
+        banner.orientation = LinearLayout.VERTICAL
+        banner.background = rounded(Theme.NAVY, dp(18).toFloat())
+        banner.setPadding(dp(18), dp(16), dp(18), dp(16))
+        banner.layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
+        banner.addView(text("Khám phá deal thế giới", 16f, Color.WHITE, true))
+        banner.addView(text("Giá rẻ nhất cập nhật mỗi ngày", 12f, 0xFFAFC0E8.toInt()))
+        banner.setOnClickListener { showScreen(3) }
+        body.addView(banner)
+        body.addView(vgap(18))
+
+        // popular destinations
+        body.addView(text("Điểm đến phổ biến", 17f, Theme.INK, true))
+        body.addView(vgap(10))
+        body.addView(destRow(listOf(
+            Triple("Santorini", "Hy Lạp", "8.9tr"),
+            Triple("Paris", "Pháp", "12.5tr"),
+            Triple("Bangkok", "Thái Lan", "0.98tr")
+        )))
+        body.addView(vgap(18))
+
+        // why choose
+        body.addView(text("Vì sao chọn FlyDeal", 17f, Theme.INK, true))
+        body.addView(vgap(10))
+        val why = LinearLayout(this)
+        why.orientation = LinearLayout.HORIZONTAL
+        why.layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
+        why.addView(feature("Giá tốt nhất", "So giá mọi hãng", 0xFFEAF1FF.toInt()))
+        why.addView(vgap(0).also { it.layoutParams = LinearLayout.LayoutParams(dp(10), 1) })
+        why.addView(feature("Báo giá giảm", "Nhắc đúng lúc", 0xFFE8F7EE.toInt()))
+        why.addView(vgap(0).also { it.layoutParams = LinearLayout.LayoutParams(dp(10), 1) })
+        why.addView(feature("Hỗ trợ 24/7", "Luôn sẵn sàng", 0xFFFFF0E8.toInt()))
+        body.addView(why)
+
+        col.addView(body)
+        return scroller(col)
+    }
+
+    private fun feature(title: String, sub: String, iconBg: Int): LinearLayout {
+        val c = LinearLayout(this)
+        c.orientation = LinearLayout.VERTICAL
+        c.gravity = Gravity.CENTER
+        c.background = rounded(Theme.CARD, dp(16).toFloat())
+        c.setPadding(dp(8), dp(14), dp(8), dp(14))
+        val icon = View(this)
+        icon.background = rounded(iconBg, dp(12).toFloat())
+        c.addView(icon, LinearLayout.LayoutParams(dp(40), dp(40)))
+        c.addView(vgap(8))
+        c.addView(text(title, 12f, Theme.INK, true).also { it.gravity = Gravity.CENTER })
+        c.addView(text(sub, 10f, Theme.MUTED).also { it.gravity = Gravity.CENTER })
+        return c.also { it.layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f) }
+    }
+
+    private fun destRow(items: List<Triple<String, String, String>>): LinearLayout {
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
+        items.forEachIndexed { idx, item ->
+            val (name, country, price) = item
+            val c = LinearLayout(this)
+            c.orientation = LinearLayout.VERTICAL
+            c.background = rounded(Theme.CARD, dp(16).toFloat())
+            val img = View(this)
+            img.background = rounded(0xFFD3E0F2.toInt(), dp(12).toFloat())
+            c.addView(img, LinearLayout.LayoutParams(MATCH_PARENT, dp(84)))
+            val pad = LinearLayout(this); pad.orientation = LinearLayout.VERTICAL
+            pad.setPadding(dp(10), dp(8), dp(10), dp(10))
+            pad.addView(text(name, 14f, Theme.INK, true))
+            pad.addView(text(country, 11f, Theme.MUTED))
+            pad.addView(text("từ $price", 12f, Theme.NAVY, true))
+            c.addView(pad)
+            c.setOnClickListener { showScreen(1) }
+            val lp = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f)
+            if (idx > 0) lp.leftMargin = dp(10)
+            row.addView(c, lp)
+        }
+        return row
+    }
+
+    // ------------------------------------------------- FLIGHTS
+    private fun flightsScreen(): View {
+        val col = LinearLayout(this)
+        col.orientation = LinearLayout.VERTICAL
+        col.addView(header("Tìm vé", "Giá vé rẻ nhất gần đây từ Aviasales"))
+
+        val body = column()
+        val sc = card()
+        val (fromBox, fromE) = field("Điểm đi", "SGN", sOrigin)
+        val (toBox, toE) = field("Điểm đến", "BKK", sDest)
+        val (mBox, mE) = field("Tháng (YYYY-MM)", sMonth, sMonth)
+        val rowTop = LinearLayout(this)
+        rowTop.orientation = LinearLayout.HORIZONTAL
+        rowTop.layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
+        rowTop.addView(fromBox, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        rowTop.addView(View(this), LinearLayout.LayoutParams(dp(10), 1))
+        rowTop.addView(toBox, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        sc.addView(rowTop); sc.addView(vgap(9))
+        sc.addView(mBox); sc.addView(vgap(12))
+        val results = LinearLayout(this); results.orientation = LinearLayout.VERTICAL
+        results.layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
+        sc.addView(primaryButton("Tìm deal rẻ nhất") {
+            sOrigin = fromE.text.toString().trim().uppercase()
+            sDest = toE.text.toString().trim().uppercase()
+            sMonth = mE.text.toString().trim()
+            loadFlights(results)
+        })
+        body.addView(sc)
+        body.addView(vgap(14))
+        body.addView(results)
+        col.addView(body)
+
+        // tự tìm luôn khi mở
+        loadFlights(results)
+        return scroller(col)
+    }
+
+    private fun loadFlights(container: LinearLayout) {
+        container.removeAllViews()
+        if (!Store.hasToken(this)) { container.addView(hint("Vào Cài đặt để nhập API token trước khi tìm.")); return }
+        container.addView(text("Đang tìm…", 13f, Theme.MUTED))
+        runAsync({ Api.searchFlights(this, sOrigin, sDest, sMonth) }, { list ->
+            container.removeAllViews()
+            if (list.isEmpty()) { container.addView(hint("Không có kết quả cho tuyến/tháng này.")); return@runAsync }
+            container.addView(text("${list.size} chuyến · rẻ nhất trước", 13f, Theme.MUTED))
+            container.addView(vgap(10))
+            list.take(20).forEach { container.addView(flightCard(it)); container.addView(vgap(10)) }
+        }, { e ->
+            container.removeAllViews(); container.addView(hint(e.message ?: "Lỗi tải dữ liệu."))
+        })
+    }
+
+    private fun flightCard(d: FlightDeal): LinearLayout {
+        val c = card()
+        val top = LinearLayout(this); top.orientation = LinearLayout.HORIZONTAL; top.gravity = Gravity.CENTER_VERTICAL
+        top.layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
+        top.addView(text("${d.origin} → ${d.destination}", 15f, Theme.INK, true), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        val stops = if (d.transfers == 0) "bay thẳng" else "${d.transfers} điểm dừng"
+        top.addView(text(stops, 11f, if (d.transfers == 0) Theme.GREEN else Theme.MUTED))
+        c.addView(top)
+        c.addView(text(listOf(d.airline, d.flightNumber, d.departureAt).filter { it.isNotBlank() }.joinToString(" · "), 12f, Theme.MUTED))
+        c.addView(vgap(10))
+        val bottom = LinearLayout(this); bottom.orientation = LinearLayout.HORIZONTAL; bottom.gravity = Gravity.CENTER_VERTICAL
+        bottom.layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
+        bottom.addView(text("${money.format(d.price)}đ", 18f, Theme.NAVY, true), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        val book = primaryButton("Đặt vé") { openUrl(d.bookingUrl) }
+        book.setPadding(dp(20), dp(10), dp(20), dp(10))
+        bottom.addView(book)
+        c.addView(bottom)
+        return c
+    }
+
+    // ------------------------------------------------- HOTELS
+    private fun hotelsScreen(): View {
+        val col = LinearLayout(this)
+        col.orientation = LinearLayout.VERTICAL
+        col.addView(header("Tìm khách sạn", "Giá tốt nhất tổng hợp qua Hotellook"))
+        val body = column()
+        val sc = card()
+        val (cityBox, cityE) = field("Thành phố", "Bangkok", sCity)
+        val (inBox, inE) = field("Nhận phòng (YYYY-MM-DD)", dPlus(7), dPlus(7))
+        val (outBox, outE) = field("Trả phòng (YYYY-MM-DD)", dPlus(9), dPlus(9))
+        sc.addView(cityBox); sc.addView(vgap(9))
+        val rowD = LinearLayout(this); rowD.orientation = LinearLayout.HORIZONTAL
+        rowD.layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
+        rowD.addView(inBox, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        rowD.addView(View(this), LinearLayout.LayoutParams(dp(10), 1))
+        rowD.addView(outBox, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        sc.addView(rowD); sc.addView(vgap(12))
+        val results = LinearLayout(this); results.orientation = LinearLayout.VERTICAL
+        results.layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
+        sc.addView(primaryButton("Tìm khách sạn") {
+            sCity = cityE.text.toString().trim().ifBlank { "Bangkok" }
+            loadHotels(results, inE.text.toString().trim(), outE.text.toString().trim())
+        })
+        body.addView(sc); body.addView(vgap(14)); body.addView(results)
+        col.addView(body)
+        return scroller(col)
+    }
+
+    private fun loadHotels(container: LinearLayout, checkIn: String, checkOut: String) {
+        container.removeAllViews()
+        if (!Store.hasToken(this)) { container.addView(hint("Vào Cài đặt để nhập API token trước khi tìm.")); return }
+        container.addView(text("Đang tìm…", 13f, Theme.MUTED))
+        runAsync({ Api.searchHotels(this, sCity, checkIn, checkOut) }, { list ->
+            container.removeAllViews()
+            if (list.isEmpty()) { container.addView(hint("Không có khách sạn cho tìm kiếm này.")); return@runAsync }
+            container.addView(text("${list.size} khách sạn · giá tốt nhất", 13f, Theme.MUTED))
+            container.addView(vgap(10))
+            list.take(25).forEach { container.addView(hotelCard(it)); container.addView(vgap(10)) }
+        }, { e ->
+            container.removeAllViews(); container.addView(hint(e.message ?: "Lỗi tải dữ liệu."))
+        })
+    }
+
+    private fun hotelCard(h: HotelDeal): LinearLayout {
+        val c = card()
+        c.addView(text(h.name, 14f, Theme.INK, true))
+        val meta = (if (h.stars > 0) "${h.stars}★ · " else "") + h.location
+        c.addView(text(meta, 12f, Theme.MUTED))
+        c.addView(vgap(10))
+        val bottom = LinearLayout(this); bottom.orientation = LinearLayout.HORIZONTAL; bottom.gravity = Gravity.CENTER_VERTICAL
+        bottom.layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
+        val price = if (h.price > 0) "${money.format(h.price)}đ" else "Xem giá"
+        bottom.addView(text(price, 17f, Theme.NAVY, true), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        val book = primaryButton("Đặt phòng") { openUrl(h.bookingUrl) }
+        book.setPadding(dp(18), dp(10), dp(18), dp(10))
+        bottom.addView(book)
+        c.addView(bottom)
+        return c
+    }
+
+    // ------------------------------------------------- ALERTS
+    private fun alertsScreen(): View {
+        val col = LinearLayout(this)
+        col.orientation = LinearLayout.VERTICAL
+        col.addView(header("Báo deal giá", "Theo dõi tuyến bay, báo khi giá giảm"))
+        val body = column()
+
+        val add = primaryButton("+ Thêm tuyến theo dõi") { showAddWatch() }
+        body.addView(add); body.addView(vgap(14))
+
+        val arr = Store.watches(this)
+        if (arr.length() == 0) {
+            body.addView(hint("Chưa theo dõi tuyến nào. Thêm tuyến để được báo khi giá giảm."))
+        } else {
+            body.addView(text("Đang theo dõi · ${arr.length()} tuyến", 14f, Theme.INK, true))
+            body.addView(vgap(10))
+            for (i in 0 until arr.length()) {
+                val w = arr.getJSONObject(i)
+                val c = card()
+                val topRow = LinearLayout(this); topRow.orientation = LinearLayout.HORIZONTAL; topRow.gravity = Gravity.CENTER_VERTICAL
+        topRow.layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
+                val info = LinearLayout(this); info.orientation = LinearLayout.VERTICAL
+                info.addView(text("${w.optString("origin")} → ${w.optString("destination")}", 15f, Theme.INK, true))
+                val target = w.optLong("target", 0L)
+                val tgtText = if (target > 0) "Mục tiêu: dưới ${money.format(target)}đ" else "Theo dõi mọi mức giá"
+                info.addView(text("${w.optString("month")} · $tgtText", 11f, Theme.MUTED))
+                topRow.addView(info, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+                val last = w.optLong("last", 0L)
+                val lastText = if (last > 0) "${money.format(last)}đ" else "—"
+                topRow.addView(text(lastText, 15f, Theme.NAVY, true))
+                c.addView(topRow)
+                c.addView(vgap(10))
+                val del = TextView(this)
+                del.text = "Bỏ theo dõi"
+                del.textSize = 12f
+                del.setTextColor(Theme.CORAL)
+                del.setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+                val idx = i
+                del.setOnClickListener { Store.removeWatch(this, idx); showScreen(3) }
+                c.addView(del)
+                body.addView(c); body.addView(vgap(10))
+            }
+        }
+        col.addView(body)
+        return scroller(col)
+    }
+
+    private fun showAddWatch() {
+        val pad = dp(20)
+        val box = LinearLayout(this); box.orientation = LinearLayout.VERTICAL
+        box.setPadding(pad, dp(8), pad, 0)
+        val (b1, e1) = field("Điểm đi", "SGN", sOrigin)
+        val (b2, e2) = field("Điểm đến", "BKK", sDest)
+        val (b3, e3) = field("Tháng (YYYY-MM)", sMonth, sMonth)
+        val (b4, e4) = field("Giá mục tiêu (đ, tùy chọn)", "VD: 800000", "", number = true)
+        box.addView(b1); box.addView(vgap(8)); box.addView(b2); box.addView(vgap(8))
+        box.addView(b3); box.addView(vgap(8)); box.addView(b4)
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Thêm tuyến theo dõi")
+            .setView(box)
+            .setPositiveButton("Lưu") { _, _ ->
+                val o = e1.text.toString().trim().ifBlank { "SGN" }
+                val d = e2.text.toString().trim().ifBlank { "BKK" }
+                val m = e3.text.toString().trim().ifBlank { ymNow() }
+                val tg = e4.text.toString().trim().toLongOrNull() ?: 0L
+                Store.addWatch(this, o, d, m, tg)
+                AlertWorker.schedule(this)
+                toast("Đã thêm tuyến theo dõi")
+                showScreen(3)
+            }
+            .setNegativeButton("Hủy", null)
+            .show()
+    }
+
+    // ------------------------------------------------- SETTINGS
+    private fun settingsScreen(): View {
+        val col = LinearLayout(this)
+        col.orientation = LinearLayout.VERTICAL
+        col.addView(header("Cài đặt", "Kết nối Travelpayouts để lấy dữ liệu & hoa hồng"))
+        val body = column()
+
+        val sc = card()
+        val status = LinearLayout(this); status.orientation = LinearLayout.HORIZONTAL; status.gravity = Gravity.CENTER_VERTICAL
+        status.layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
+        status.addView(text("Kết nối Travelpayouts", 15f, Theme.INK, true), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        val connected = Store.hasToken(this)
+        status.addView(badge(if (connected) "Đã kết nối" else "Chưa kết nối",
+            if (connected) 0xFFE8F7EE.toInt() else 0xFFFDE8E2.toInt(),
+            if (connected) Theme.GREEN else Theme.CORAL))
+        sc.addView(status); sc.addView(vgap(14))
+
+        val (tokBox, tokE) = field("API Token", "Dán token của bạn", Store.token(this))
+        tokE.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        sc.addView(tokBox); sc.addView(vgap(10))
+        val (mkBox, mkE) = field("Partner ID (marker)", "VD: 123456", Store.marker(this))
+        sc.addView(mkBox); sc.addView(vgap(10))
+        val (curBox, curE) = field("Tiền tệ (mã)", "vnd", Store.currency(this))
+        sc.addView(curBox); sc.addView(vgap(14))
+        sc.addView(primaryButton("Lưu & kiểm tra kết nối") {
+            val tk = tokE.text.toString().trim()
+            if (tk.isBlank()) { toast("Hãy nhập API token"); return@primaryButton }
+            Store.saveConfig(this, tk, mkE.text.toString(), curE.text.toString().ifBlank { "vnd" })
+            toast("Đang kiểm tra…")
+            runAsync({ Api.searchFlights(this, "SGN", "BKK", ymNow()) }, {
+                toast("Kết nối thành công")
+                AlertWorker.schedule(this)
+                showScreen(4)
+            }, { e -> toast("Lỗi: ${e.message?.take(60)}") })
+        })
+        val note = text("Token lưu trên máy bạn, không chia sẻ. Lấy tại Travelpayouts → Profile → API token.", 11f, Theme.MUTED)
+        note.setPadding(dp(2), dp(11), dp(2), 0)
+        sc.addView(note)
+        body.addView(sc)
+        col.addView(body)
+        return scroller(col)
+    }
+
+    // ------------------------------------------------- helpers
+    private fun hint(msg: String): LinearLayout {
+        val c = card()
+        c.addView(text(msg, 13f, Theme.MUTED))
+        return c
+    }
+
+    private fun ymNow(): String = SimpleDateFormat("yyyy-MM", Locale.US).format(Calendar.getInstance().time)
+
+    private fun dPlus(days: Int): String {
+        val cal = Calendar.getInstance(); cal.add(Calendar.DAY_OF_YEAR, days)
+        return SimpleDateFormat("yyyy-MM-dd", Locale.US).format(cal.time)
+    }
+}
