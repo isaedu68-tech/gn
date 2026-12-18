@@ -97,7 +97,9 @@ class MainActivity : Activity() {
         for (i in 0 until nav.childCount) {
             val item = nav.getChildAt(i)
             @Suppress("UNCHECKED_CAST")
-            val (dot, t) = item.tag as Pair<View, TextView>
+            val pair = item.tag as Pair<View, TextView>
+            val dot = pair.first
+            val t = pair.second
             val active = i == current
             dot.background = rounded(if (active) Theme.BLUE else Color.TRANSPARENT, dp(5).toFloat())
             t.setTextColor(if (active) Theme.BLUE else Theme.FAINT)
