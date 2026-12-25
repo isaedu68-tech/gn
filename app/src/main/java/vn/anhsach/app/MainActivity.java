@@ -1,0 +1,488 @@
+package vn.anhsach.app;
+
+import android.Manifest;
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.app.PendingIntent;
+import android.content.ContentResolver;
+import android.content.ContentUris;
+import android.content.ContentValues;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.database.Cursor;
+import android.graphics.Bitmap;
+import android.graphics.Color;
+import android.graphics.ImageDecoder;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Environment;
+import android.provider.MediaStore;
+import android.provider.Settings;
+import android.util.LruCache;
+import android.util.Size;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.AdapterView;
+import android.widget.ArrayAdapter;
+import android.widget.BaseAdapter;
+import android.widget.Button;
+import android.widget.FrameLayout;
+import android.widget.GridView;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.Spinner;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.io.ByteArrayOutputStream;
+import java.io.FileNotFoundException;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Date;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+public class MainActivity extends Activity {
+    private static final int REQ_PERM = 1, REQ_TRASH = 2;
+    private static final String OUT_FOLDER = "AnhSach";
+    private static final String ALL = "Tất cả ảnh", EDITED = "Ảnh từ app chỉnh sửa / AI";
+    private static final String[] EDITOR_FOLDERS = {
+            "snapseed", "picsart", "lightroom", "photoshop", "adobe", "canva", "capcut", "meitu", "remini",
+            "facetune", "vsco", "photoroom", "pixlr", "b612", "snow", "beautyplus", "foodie", "faceapp",
+            "chatgpt", "gemini", "midjourney", "polish", "inshot", "edited", "airbrush", "ulike", "wink"};
+
+    private static final class Photo {
+        final Uri uri;
+        final String folder;
+        Photo(Uri uri, String folder) { this.uri = uri; this.folder = folder; }
+    }
+
+    private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private final ExecutorService thumbs = Executors.newFixedThreadPool(3);
+    private final LruCache<Uri, Bitmap> cache = new LruCache<Uri, Bitmap>(48 * 1024) {
+        @Override protected int sizeOf(Uri k, Bitmap b) { return b.getByteCount() / 1024; }
+    };
+    private final List<Photo> all = new ArrayList<>();
+    private final List<Photo> shown = new ArrayList<>();
+    private final Set<Uri> selected = new LinkedHashSet<>();
+    private final List<String> folders = new ArrayList<>();
+    private final Grid grid = new Grid();
+    private ArrayAdapter<String> folderAdapter;
+    private Spinner spinner;
+    private TextView status;
+    private Button cleanBtn, trashBtn;
+    private boolean busy;
+
+    @Override protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        buildUi();
+        requestAccess();
+        if (state == null) handleShare(getIntent());
+    }
+
+    @Override protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        handleShare(i);
+    }
+
+    @Override protected void onDestroy() {
+        worker.shutdown();
+        thumbs.shutdownNow();
+        super.onDestroy();
+    }
+
+    // ------------------------------------------------------------ giao diện
+    private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
+
+    private void buildUi() {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+
+        spinner = new Spinner(this);
+        folderAdapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, folders);
+        spinner.setAdapter(folderAdapter);
+        spinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> a, View v, int i, long id) {
+                selected.clear();
+                applyFilter();
+            }
+            @Override public void onNothingSelected(AdapterView<?> a) {}
+        });
+        root.addView(spinner, new LinearLayout.LayoutParams(-1, dp(52)));
+
+        LinearLayout tools = new LinearLayout(this);
+        tools.addView(button("Chọn hết", v -> {
+            if (busy) return;
+            if (selected.size() == shown.size()) selected.clear();
+            else for (Photo p : shown) selected.add(p.uri);
+            refresh();
+        }), new LinearLayout.LayoutParams(0, -2, 1));
+        tools.addView(button("Bộ nhớ đệm app", v -> showCacheHelp()), new LinearLayout.LayoutParams(0, -2, 1));
+        root.addView(tools);
+
+        GridView gv = new GridView(this);
+        gv.setNumColumns(3);
+        gv.setHorizontalSpacing(dp(2));
+        gv.setVerticalSpacing(dp(2));
+        gv.setAdapter(grid);
+        gv.setOnItemClickListener((a, v, i, id) -> {
+            if (busy) return;
+            Uri u = shown.get(i).uri;
+            if (!selected.remove(u)) selected.add(u);
+            refresh();
+        });
+        root.addView(gv, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        status = new TextView(this);
+        status.setPadding(dp(16), dp(8), dp(16), dp(4));
+        root.addView(status);
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setPadding(dp(8), 0, dp(8), dp(8));
+        cleanBtn = button("Làm sạch", v -> clean(new ArrayList<>(selected), true));
+        trashBtn = button("Vào thùng rác", v -> trash(new ArrayList<>(selected)));
+        actions.addView(cleanBtn, new LinearLayout.LayoutParams(0, -2, 1));
+        actions.addView(trashBtn, new LinearLayout.LayoutParams(0, -2, 1));
+        root.addView(actions);
+        setContentView(root);
+        refresh();
+    }
+
+    private Button button(String text, View.OnClickListener l) {
+        Button b = new Button(this);
+        b.setText(text);
+        b.setAllCaps(false);
+        b.setOnClickListener(l);
+        return b;
+    }
+
+    private void refresh() {
+        boolean on = !busy && !selected.isEmpty();
+        cleanBtn.setEnabled(on);
+        trashBtn.setEnabled(on);
+        if (!busy) {
+            status.setText(shown.isEmpty() ? "Không có ảnh nào để hiển thị"
+                    : "Đã chọn " + selected.size() + " / " + shown.size() + " ảnh");
+        }
+        grid.notifyDataSetChanged();
+    }
+
+    private final class Grid extends BaseAdapter {
+        @Override public int getCount() { return shown.size(); }
+        @Override public Object getItem(int i) { return shown.get(i); }
+        @Override public long getItemId(int i) { return i; }
+
+        @Override public View getView(int i, View old, ViewGroup parent) {
+            FrameLayout f = (FrameLayout) old;
+            if (f == null) {
+                f = new FrameLayout(MainActivity.this);
+                ImageView iv = new ImageView(MainActivity.this);
+                iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                f.addView(iv, new FrameLayout.LayoutParams(-1, -1));
+                TextView mark = new TextView(MainActivity.this);
+                mark.setText("✓");
+                mark.setTextSize(36);
+                mark.setTextColor(Color.WHITE);
+                mark.setGravity(Gravity.CENTER);
+                mark.setBackgroundColor(0x990F766E);
+                f.addView(mark, new FrameLayout.LayoutParams(-1, -1));
+            }
+            f.setLayoutParams(new GridView.LayoutParams(-1, Math.max(dp(80), parent.getWidth() / 3)));
+            Uri u = shown.get(i).uri;
+            boolean sel = selected.contains(u);
+            f.getChildAt(1).setVisibility(sel ? View.VISIBLE : View.GONE);
+            f.setContentDescription("Ảnh " + (i + 1) + (sel ? ", đã chọn" : ""));
+            ImageView iv = (ImageView) f.getChildAt(0);
+            iv.setTag(u);
+            Bitmap b = cache.get(u);
+            iv.setImageBitmap(b);
+            if (b == null) thumbs.execute(() -> {
+                if (iv.getTag() != u) return;
+                try {
+                    Bitmap t = getContentResolver().loadThumbnail(u, new Size(320, 320), null);
+                    cache.put(u, t);
+                    runOnUiThread(() -> { if (iv.getTag() == u) iv.setImageBitmap(t); });
+                } catch (IOException | RuntimeException ignored) {
+                    // ảnh hỏng hoặc vừa bị xóa: để ô trống
+                }
+            });
+            return f;
+        }
+    }
+
+    // ------------------------------------------------------------ quyền và danh sách ảnh
+    private boolean granted(String p) { return checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED; }
+
+    private boolean canRead() {
+        if (Build.VERSION.SDK_INT < 33) return granted(Manifest.permission.READ_EXTERNAL_STORAGE);
+        return granted(Manifest.permission.READ_MEDIA_IMAGES) || (Build.VERSION.SDK_INT >= 34
+                && granted(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED));
+    }
+
+    private void requestAccess() {
+        if (canRead()) { load(); return; }
+        List<String> p = new ArrayList<>();
+        if (Build.VERSION.SDK_INT < 33) p.add(Manifest.permission.READ_EXTERNAL_STORAGE);
+        else p.add(Manifest.permission.READ_MEDIA_IMAGES);
+        if (Build.VERSION.SDK_INT >= 34) p.add(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED);
+        p.add(Manifest.permission.ACCESS_MEDIA_LOCATION);
+        requestPermissions(p.toArray(new String[0]), REQ_PERM);
+    }
+
+    @Override public void onRequestPermissionsResult(int req, String[] perms, int[] results) {
+        super.onRequestPermissionsResult(req, perms, results);
+        if (req != REQ_PERM) return;
+        if (canRead()) load();
+        else new AlertDialog.Builder(this)
+                .setTitle("Cần quyền xem ảnh")
+                .setMessage("Ứng dụng cần quyền Ảnh để hiện danh sách. Bạn cũng có thể mở ảnh ở ứng dụng khác "
+                        + "rồi chia sẻ sang Ảnh Sạch.")
+                .setPositiveButton("Mở cài đặt", (d, w) -> startActivity(new Intent(
+                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", getPackageName(), null))))
+                .setNegativeButton("Để sau", null).show();
+    }
+
+    @Override protected void onRestart() {
+        super.onRestart();
+        if (!busy && canRead()) load();
+    }
+
+    private void load() {
+        worker.execute(() -> {
+            List<Photo> list = new ArrayList<>();
+            Map<String, Integer> count = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+            Uri base = MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
+            String[] cols = {MediaStore.Images.Media._ID, MediaStore.Images.Media.BUCKET_DISPLAY_NAME};
+            try (Cursor c = getContentResolver().query(base, cols, null, null,
+                    MediaStore.Images.Media.DATE_ADDED + " DESC")) {
+                while (c != null && c.moveToNext()) {
+                    String f = c.isNull(1) ? "(Không tên)" : c.getString(1);
+                    list.add(new Photo(ContentUris.withAppendedId(base, c.getLong(0)), f));
+                    count.merge(f, 1, Integer::sum);
+                }
+            }
+            runOnUiThread(() -> {
+                String current = (String) spinner.getSelectedItem();
+                all.clear();
+                all.addAll(list);
+                folders.clear();
+                folders.add(ALL);
+                folders.add(EDITED);
+                folders.addAll(count.keySet());
+                folderAdapter.notifyDataSetChanged();
+                int at = current == null ? 0 : Math.max(0, folders.indexOf(current));
+                spinner.setSelection(at);
+                applyFilter();
+            });
+        });
+    }
+
+    private void applyFilter() {
+        String f = (String) spinner.getSelectedItem();
+        shown.clear();
+        Set<Uri> alive = new LinkedHashSet<>();
+        for (Photo p : all) {
+            if (f == null || f.equals(ALL) || (f.equals(EDITED) ? isEditorFolder(p.folder) : p.folder.equalsIgnoreCase(f))) {
+                shown.add(p);
+                alive.add(p.uri);
+            }
+        }
+        selected.retainAll(alive);
+        refresh();
+    }
+
+    private static boolean isEditorFolder(String f) {
+        String s = f.toLowerCase(Locale.ROOT);
+        for (String k : EDITOR_FOLDERS) if (s.contains(k)) return true;
+        return false;
+    }
+
+    // ------------------------------------------------------------ làm sạch
+    @SuppressWarnings("deprecation")
+    private void handleShare(Intent i) {
+        if (i == null || i.getAction() == null) return;
+        List<Uri> uris = new ArrayList<>();
+        if (Intent.ACTION_SEND.equals(i.getAction())) {
+            Uri u = i.getParcelableExtra(Intent.EXTRA_STREAM);
+            if (u != null) uris.add(u);
+        } else if (Intent.ACTION_SEND_MULTIPLE.equals(i.getAction())) {
+            List<Uri> l = i.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
+            if (l != null) uris.addAll(l);
+        }
+        // chỉ nhận content:// để ứng dụng khác không trỏ vào tệp riêng của app
+        uris.removeIf(u -> u == null || !ContentResolver.SCHEME_CONTENT.equals(u.getScheme()));
+        if (!uris.isEmpty()) clean(uris, false);
+    }
+
+    private void clean(List<Uri> uris, boolean canTrash) {
+        if (busy) {
+            Toast.makeText(this, "Đang xử lý, vui lòng chờ", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        busy = true;
+        refresh();
+        worker.execute(() -> {
+            Map<String, Integer> found = new TreeMap<>();
+            ArrayList<Uri> outputs = new ArrayList<>();
+            ArrayList<Uri> done = new ArrayList<>();
+            int failed = 0;
+            String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
+            for (int i = 0; i < uris.size(); i++) {
+                int n = i + 1;
+                runOnUiThread(() -> status.setText("Đang làm sạch " + n + " / " + uris.size() + "…"));
+                try {
+                    ImageCleaner.Result r = process(uris.get(i));
+                    outputs.add(save(r, String.format(Locale.US, "IMG_%s_%03d.%s", stamp, n, r.ext)));
+                    done.add(uris.get(i));
+                    for (String s : r.found) found.merge(s, 1, Integer::sum);
+                } catch (IOException | RuntimeException | OutOfMemoryError e) {
+                    failed++;
+                }
+            }
+            int bad = failed;
+            runOnUiThread(() -> {
+                busy = false;
+                if (isFinishing() || isDestroyed()) return;
+                selected.clear();
+                refresh();
+                if (canRead()) load();
+                showSummary(outputs, done, found, bad, canTrash);
+            });
+        });
+    }
+
+    private ImageCleaner.Result process(Uri uri) throws IOException {
+        byte[] in = read(uri);
+        if (in.length > 3 && in[0] == 'G' && in[1] == 'I' && in[2] == 'F') throw new IOException("Chưa hỗ trợ GIF");
+        ImageCleaner.Result r = null;
+        try {
+            r = ImageCleaner.clean(in);
+        } catch (IOException ignored) {
+            // cấu trúc lạ: thử giải mã lại bên dưới
+        }
+        if (r != null) return r;
+        Bitmap b = ImageDecoder.decodeBitmap(ImageDecoder.createSource(getContentResolver(), uri),
+                (d, info, src) -> d.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE));
+        ByteArrayOutputStream o = new ByteArrayOutputStream();
+        boolean ok = b.compress(b.hasAlpha() ? Bitmap.CompressFormat.PNG : Bitmap.CompressFormat.JPEG, 95, o);
+        b.recycle();
+        if (!ok) throw new IOException("Không nén lại được");
+        r = ImageCleaner.clean(o.toByteArray());
+        if (r == null) throw new IOException("Không làm sạch được");
+        r.found.clear();
+        r.found.add("Siêu dữ liệu (ảnh được tạo lại)");
+        return r;
+    }
+
+    private byte[] read(Uri uri) throws IOException {
+        ContentResolver cr = getContentResolver();
+        InputStream s = null;
+        if (MediaStore.AUTHORITY.equals(uri.getAuthority()) && granted(Manifest.permission.ACCESS_MEDIA_LOCATION)) {
+            try {
+                s = cr.openInputStream(MediaStore.setRequireOriginal(uri));
+            } catch (IOException | RuntimeException ignored) {
+                // không lấy được bản gốc: đọc bản Android đã ẩn GPS
+            }
+        }
+        if (s == null) s = cr.openInputStream(uri);
+        if (s == null) throw new FileNotFoundException(uri.toString());
+        try (InputStream in = s) {
+            ByteArrayOutputStream o = new ByteArrayOutputStream();
+            byte[] buf = new byte[65536];
+            int n;
+            while ((n = in.read(buf)) > 0) o.write(buf, 0, n);
+            return o.toByteArray();
+        }
+    }
+
+    private Uri save(ImageCleaner.Result r, String name) throws IOException {
+        ContentResolver cr = getContentResolver();
+        ContentValues v = new ContentValues();
+        v.put(MediaStore.Images.Media.DISPLAY_NAME, name);
+        v.put(MediaStore.Images.Media.MIME_TYPE, r.mime);
+        v.put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/" + OUT_FOLDER);
+        v.put(MediaStore.Images.Media.IS_PENDING, 1);
+        Uri u = cr.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v);
+        if (u == null) throw new IOException("Không tạo được tệp");
+        try {
+            try (OutputStream o = cr.openOutputStream(u)) {
+                if (o == null) throw new IOException("Không ghi được tệp");
+                o.write(r.data);
+            }
+            ContentValues fin = new ContentValues();
+            fin.put(MediaStore.Images.Media.IS_PENDING, 0);
+            cr.update(u, fin, null, null);
+            return u;
+        } catch (IOException | RuntimeException e) {
+            cr.delete(u, null, null);
+            throw e;
+        }
+    }
+
+    private void showSummary(ArrayList<Uri> outputs, List<Uri> originals, Map<String, Integer> found,
+                             int failed, boolean canTrash) {
+        StringBuilder m = new StringBuilder();
+        m.append("Đã lưu ").append(outputs.size()).append(" ảnh sạch vào Pictures/").append(OUT_FOLDER).append(".\n");
+        if (failed > 0) m.append(failed).append(" ảnh không xử lý được, bản gốc còn nguyên.\n");
+        if (!outputs.isEmpty()) {
+            m.append(found.isEmpty() ? "\nKhông tìm thấy dữ liệu ẩn nào." : "\nĐã xóa:");
+            for (Map.Entry<String, Integer> e : found.entrySet())
+                m.append("\n• ").append(e.getKey()).append(" (").append(e.getValue()).append(" ảnh)");
+        }
+        AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle("Kết quả").setMessage(m)
+                .setNegativeButton("Đóng", null);
+        if (!outputs.isEmpty()) b.setPositiveButton("Chia sẻ", (d, w) -> share(outputs));
+        if (canTrash && !originals.isEmpty()) b.setNeutralButton("Bỏ ảnh gốc", (d, w) -> trash(originals));
+        b.show();
+    }
+
+    private void share(ArrayList<Uri> uris) {
+        Intent i = new Intent(Intent.ACTION_SEND_MULTIPLE).setType("image/*")
+                .putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        startActivity(Intent.createChooser(i, "Chia sẻ ảnh sạch"));
+    }
+
+    // ------------------------------------------------------------ dọn ảnh thừa
+    private void trash(Collection<Uri> uris) {
+        if (uris.isEmpty()) return;
+        try {
+            // Android tự hiện hộp xác nhận; ảnh nằm trong thùng rác nên còn khôi phục được
+            PendingIntent p = MediaStore.createTrashRequest(getContentResolver(), uris, true);
+            startIntentSenderForResult(p.getIntentSender(), REQ_TRASH, null, 0, 0, 0);
+        } catch (android.content.IntentSender.SendIntentException | RuntimeException e) {
+            Toast.makeText(this, "Không chuyển được, hãy chọn ít ảnh hơn", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    @Override protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req == REQ_TRASH && res == RESULT_OK) {
+            selected.clear();
+            load();
+        }
+    }
+
+    private void showCacheHelp() {
+        new AlertDialog.Builder(this)
+                .setTitle("Bộ nhớ đệm của app chỉnh ảnh")
+                .setMessage("Android không cho ứng dụng này xóa dữ liệu của ứng dụng khác. Ở màn hình tiếp theo, "
+                        + "chọn app chỉnh ảnh → Bộ nhớ → Xóa bộ nhớ đệm.\n\nĐừng chọn \"Xóa dữ liệu\" "
+                        + "nếu còn dự án chưa xuất.")
+                .setPositiveButton("Mở danh sách app", (d, w) ->
+                        startActivity(new Intent(Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS)))
+                .setNegativeButton("Hủy", null).show();
+    }
+}
