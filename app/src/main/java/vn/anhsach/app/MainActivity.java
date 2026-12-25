@@ -17,6 +17,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.os.ParcelFileDescriptor;
 import android.provider.MediaStore;
 import android.provider.Settings;
 import android.util.LruCache;
@@ -57,7 +58,7 @@ import java.util.concurrent.Executors;
 public class MainActivity extends Activity {
     private static final int REQ_PERM = 1, REQ_TRASH = 2;
     private static final String OUT_FOLDER = "AnhSach";
-    private static final String ALL = "Tất cả ảnh", EDITED = "Ảnh từ app chỉnh sửa / AI";
+    private static final String ALL = "Tất cả ảnh", ALLVID = "Tất cả video", EDITED = "Ảnh từ app chỉnh sửa / AI";
     private static final String[] EDITOR_FOLDERS = {
             "snapseed", "picsart", "lightroom", "photoshop", "adobe", "canva", "capcut", "meitu", "remini",
             "facetune", "vsco", "photoroom", "pixlr", "b612", "snow", "beautyplus", "foodie", "faceapp",
@@ -66,7 +67,8 @@ public class MainActivity extends Activity {
     private static final class Photo {
         final Uri uri;
         final String folder;
-        Photo(Uri uri, String folder) { this.uri = uri; this.folder = folder; }
+        final boolean video;
+        Photo(Uri uri, String folder, boolean video) { this.uri = uri; this.folder = folder; this.video = video; }
     }
 
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
@@ -173,8 +175,8 @@ public class MainActivity extends Activity {
         cleanBtn.setEnabled(on);
         trashBtn.setEnabled(on);
         if (!busy) {
-            status.setText(shown.isEmpty() ? "Không có ảnh nào để hiển thị"
-                    : "Đã chọn " + selected.size() + " / " + shown.size() + " ảnh");
+            status.setText(shown.isEmpty() ? "Không có mục nào để hiển thị"
+                    : "Đã chọn " + selected.size() + " / " + shown.size() + " mục");
         }
         grid.notifyDataSetChanged();
     }
@@ -198,11 +200,20 @@ public class MainActivity extends Activity {
                 mark.setGravity(Gravity.CENTER);
                 mark.setBackgroundColor(0x990F766E);
                 f.addView(mark, new FrameLayout.LayoutParams(-1, -1));
+                TextView play = new TextView(MainActivity.this);
+                play.setText("▶ video");
+                play.setTextSize(11);
+                play.setTextColor(Color.WHITE);
+                play.setBackgroundColor(0x99000000);
+                play.setPadding(dp(6), dp(2), dp(6), dp(2));
+                f.addView(play, new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.START));
             }
             f.setLayoutParams(new GridView.LayoutParams(-1, Math.max(dp(80), parent.getWidth() / 3)));
-            Uri u = shown.get(i).uri;
+            Photo item = shown.get(i);
+            Uri u = item.uri;
             boolean sel = selected.contains(u);
             f.getChildAt(1).setVisibility(sel ? View.VISIBLE : View.GONE);
+            f.getChildAt(2).setVisibility(item.video ? View.VISIBLE : View.GONE);
             f.setContentDescription("Ảnh " + (i + 1) + (sel ? ", đã chọn" : ""));
             ImageView iv = (ImageView) f.getChildAt(0);
             iv.setTag(u);
@@ -225,17 +236,29 @@ public class MainActivity extends Activity {
     // ------------------------------------------------------------ quyền và danh sách ảnh
     private boolean granted(String p) { return checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED; }
 
-    private boolean canRead() {
+    private boolean canReadImages() {
         if (Build.VERSION.SDK_INT < 33) return granted(Manifest.permission.READ_EXTERNAL_STORAGE);
         return granted(Manifest.permission.READ_MEDIA_IMAGES) || (Build.VERSION.SDK_INT >= 34
                 && granted(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED));
     }
 
+    private boolean canReadVideos() {
+        if (Build.VERSION.SDK_INT < 33) return granted(Manifest.permission.READ_EXTERNAL_STORAGE);
+        return granted(Manifest.permission.READ_MEDIA_VIDEO) || (Build.VERSION.SDK_INT >= 34
+                && granted(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED));
+    }
+
+    private boolean canRead() { return canReadImages() || canReadVideos(); }
+
     private void requestAccess() {
         if (canRead()) { load(); return; }
         List<String> p = new ArrayList<>();
-        if (Build.VERSION.SDK_INT < 33) p.add(Manifest.permission.READ_EXTERNAL_STORAGE);
-        else p.add(Manifest.permission.READ_MEDIA_IMAGES);
+        if (Build.VERSION.SDK_INT < 33) {
+            p.add(Manifest.permission.READ_EXTERNAL_STORAGE);
+        } else {
+            p.add(Manifest.permission.READ_MEDIA_IMAGES);
+            p.add(Manifest.permission.READ_MEDIA_VIDEO);
+        }
         if (Build.VERSION.SDK_INT >= 34) p.add(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED);
         p.add(Manifest.permission.ACCESS_MEDIA_LOCATION);
         requestPermissions(p.toArray(new String[0]), REQ_PERM);
@@ -265,12 +288,26 @@ public class MainActivity extends Activity {
             Map<String, Integer> count = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
             Uri base = MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
             String[] cols = {MediaStore.Images.Media._ID, MediaStore.Images.Media.BUCKET_DISPLAY_NAME};
-            try (Cursor c = getContentResolver().query(base, cols, null, null,
-                    MediaStore.Images.Media.DATE_ADDED + " DESC")) {
-                while (c != null && c.moveToNext()) {
-                    String f = c.isNull(1) ? "(Không tên)" : c.getString(1);
-                    list.add(new Photo(ContentUris.withAppendedId(base, c.getLong(0)), f));
-                    count.merge(f, 1, Integer::sum);
+            if (canReadImages()) {
+                try (Cursor c = getContentResolver().query(base, cols, null, null,
+                        MediaStore.Images.Media.DATE_ADDED + " DESC")) {
+                    while (c != null && c.moveToNext()) {
+                        String f = c.isNull(1) ? "(Không tên)" : c.getString(1);
+                        list.add(new Photo(ContentUris.withAppendedId(base, c.getLong(0)), f, false));
+                        count.merge(f, 1, Integer::sum);
+                    }
+                }
+            }
+            Uri vbase = MediaStore.Video.Media.EXTERNAL_CONTENT_URI;
+            String[] vcols = {MediaStore.Video.Media._ID, MediaStore.Video.Media.BUCKET_DISPLAY_NAME};
+            if (canReadVideos()) {
+                try (Cursor c = getContentResolver().query(vbase, vcols, null, null,
+                        MediaStore.Video.Media.DATE_ADDED + " DESC")) {
+                    while (c != null && c.moveToNext()) {
+                        String f = c.isNull(1) ? "(Không tên)" : c.getString(1);
+                        list.add(new Photo(ContentUris.withAppendedId(vbase, c.getLong(0)), f, true));
+                        count.merge(f, 1, Integer::sum);
+                    }
                 }
             }
             runOnUiThread(() -> {
@@ -279,6 +316,7 @@ public class MainActivity extends Activity {
                 all.addAll(list);
                 folders.clear();
                 folders.add(ALL);
+                folders.add(ALLVID);
                 folders.add(EDITED);
                 folders.addAll(count.keySet());
                 folderAdapter.notifyDataSetChanged();
@@ -294,7 +332,12 @@ public class MainActivity extends Activity {
         shown.clear();
         Set<Uri> alive = new LinkedHashSet<>();
         for (Photo p : all) {
-            if (f == null || f.equals(ALL) || (f.equals(EDITED) ? isEditorFolder(p.folder) : p.folder.equalsIgnoreCase(f))) {
+            boolean match;
+            if (f == null || f.equals(ALL)) match = !p.video;      // "Tất cả ảnh"
+            else if (f.equals(ALLVID)) match = p.video;            // "Tất cả video"
+            else if (f.equals(EDITED)) match = !p.video && isEditorFolder(p.folder);
+            else match = p.folder.equalsIgnoreCase(f);             // thư mục: cả ảnh lẫn video
+            if (match) {
                 shown.add(p);
                 alive.add(p.uri);
             }
@@ -342,11 +385,19 @@ public class MainActivity extends Activity {
             for (int i = 0; i < uris.size(); i++) {
                 int n = i + 1;
                 runOnUiThread(() -> status.setText("Đang làm sạch " + n + " / " + uris.size() + "…"));
+                Uri u = uris.get(i);
                 try {
-                    ImageCleaner.Result r = process(uris.get(i));
-                    outputs.add(save(r, String.format(Locale.US, "IMG_%s_%03d.%s", stamp, n, r.ext)));
-                    done.add(uris.get(i));
-                    for (String s : r.found) found.merge(s, 1, Integer::sum);
+                    String type = getContentResolver().getType(u);
+                    boolean isVideo = type != null && type.startsWith("video/");
+                    if (isVideo) {
+                        outputs.add(cleanVideo(u, String.format(Locale.US, "VID_%s_%03d.mp4", stamp, n)));
+                        found.merge("Siêu dữ liệu video (vị trí, thiết bị)", 1, Integer::sum);
+                    } else {
+                        ImageCleaner.Result r = process(u);
+                        outputs.add(save(r, String.format(Locale.US, "IMG_%s_%03d.%s", stamp, n, r.ext)));
+                        for (String s : r.found) found.merge(s, 1, Integer::sum);
+                    }
+                    done.add(u);
                 } catch (IOException | RuntimeException | OutOfMemoryError e) {
                     failed++;
                 }
@@ -431,15 +482,55 @@ public class MainActivity extends Activity {
         }
     }
 
+    private Uri cleanVideo(Uri uri, String name) throws IOException {
+        ContentResolver cr = getContentResolver();
+        ParcelFileDescriptor inPfd = null;
+        if (MediaStore.AUTHORITY.equals(uri.getAuthority()) && granted(Manifest.permission.ACCESS_MEDIA_LOCATION)) {
+            try {
+                inPfd = cr.openFileDescriptor(MediaStore.setRequireOriginal(uri), "r");
+            } catch (IOException | RuntimeException ignored) {
+                // không lấy được bản gốc: dùng bản Android đã ẩn GPS
+            }
+        }
+        if (inPfd == null) inPfd = cr.openFileDescriptor(uri, "r");
+        if (inPfd == null) throw new FileNotFoundException(uri.toString());
+
+        try {
+            ContentValues v = new ContentValues();
+            v.put(MediaStore.Video.Media.DISPLAY_NAME, name);
+            v.put(MediaStore.Video.Media.MIME_TYPE, "video/mp4");
+            v.put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/" + OUT_FOLDER);
+            v.put(MediaStore.Video.Media.IS_PENDING, 1);
+            Uri out = cr.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, v);
+            if (out == null) throw new IOException("Không tạo được tệp video");
+            try {
+                try (ParcelFileDescriptor outPfd = cr.openFileDescriptor(out, "rw")) {
+                    if (outPfd == null) throw new IOException("Không ghi được tệp video");
+                    VideoCleaner.remux(inPfd.getFileDescriptor(), outPfd.getFileDescriptor());
+                }
+                ContentValues fin = new ContentValues();
+                fin.put(MediaStore.Video.Media.IS_PENDING, 0);
+                cr.update(out, fin, null, null);
+                return out;
+            } catch (IOException | RuntimeException e) {
+                cr.delete(out, null, null);
+                throw e;
+            }
+        } finally {
+            try { inPfd.close(); } catch (IOException ignored) {}
+        }
+    }
+
     private void showSummary(ArrayList<Uri> outputs, List<Uri> originals, Map<String, Integer> found,
                              int failed, boolean canTrash) {
         StringBuilder m = new StringBuilder();
-        m.append("Đã lưu ").append(outputs.size()).append(" ảnh sạch vào Pictures/").append(OUT_FOLDER).append(".\n");
-        if (failed > 0) m.append(failed).append(" ảnh không xử lý được, bản gốc còn nguyên.\n");
+        m.append("Đã lưu ").append(outputs.size()).append(" tệp sạch (ảnh → Pictures/").append(OUT_FOLDER)
+                .append(", video → Movies/").append(OUT_FOLDER).append(").\n");
+        if (failed > 0) m.append(failed).append(" tệp không xử lý được, bản gốc còn nguyên.\n");
         if (!outputs.isEmpty()) {
             m.append(found.isEmpty() ? "\nKhông tìm thấy dữ liệu ẩn nào." : "\nĐã xóa:");
             for (Map.Entry<String, Integer> e : found.entrySet())
-                m.append("\n• ").append(e.getKey()).append(" (").append(e.getValue()).append(" ảnh)");
+                m.append("\n• ").append(e.getKey()).append(" (").append(e.getValue()).append(" tệp)");
         }
         AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle("Kết quả").setMessage(m)
                 .setNegativeButton("Đóng", null);
@@ -449,10 +540,10 @@ public class MainActivity extends Activity {
     }
 
     private void share(ArrayList<Uri> uris) {
-        Intent i = new Intent(Intent.ACTION_SEND_MULTIPLE).setType("image/*")
+        Intent i = new Intent(Intent.ACTION_SEND_MULTIPLE).setType("*/*")
                 .putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        startActivity(Intent.createChooser(i, "Chia sẻ ảnh sạch"));
+        startActivity(Intent.createChooser(i, "Chia sẻ tệp sạch"));
     }
 
     // ------------------------------------------------------------ dọn ảnh thừa
