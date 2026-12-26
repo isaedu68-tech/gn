@@ -590,28 +590,49 @@ public class MainActivity extends Activity {
     // ------------------------------------------------------------ chuyển thư mục
     private void moveToFolder() {
         if (busy || selected.isEmpty()) return;
+        // Danh sách thư mục có sẵn (bỏ các mục ảo) + lựa chọn tạo mới
+        final List<String> albums = new ArrayList<>();
+        for (String f : folders)
+            if (!f.equals(ALL) && !f.equals(ALLVID) && !f.equals(EDITED) && !albums.contains(f)) albums.add(f);
+        final String[] items = new String[albums.size() + 1];
+        items[0] = "➕ Thư mục mới…";
+        for (int i = 0; i < albums.size(); i++) items[i + 1] = albums.get(i);
+        new AlertDialog.Builder(this)
+                .setTitle("Chuyển vào thư mục")
+                .setItems(items, (d, which) -> {
+                    if (which == 0) askNewFolder();
+                    else startMoveRequest(items[which]);
+                })
+                .setNegativeButton("Hủy", null).show();
+    }
+
+    private void askNewFolder() {
         final android.widget.EditText in = new android.widget.EditText(this);
         in.setHint("Tên thư mục, VD: RiengTu");
         in.setText("RiengTu");
         new AlertDialog.Builder(this)
-                .setTitle("Chuyển vào thư mục")
+                .setTitle("Thư mục mới")
                 .setMessage("Ảnh sẽ vào Pictures/<tên>, video vào Movies/<tên>. "
                         + "Bản gốc được di chuyển (không tạo thêm bản sao).")
                 .setView(in)
                 .setPositiveButton("Chuyển", (d, w) -> {
                     String name = in.getText().toString().trim().replaceAll("[\\\\/:*?\"<>|]", "");
                     if (name.isEmpty()) { Toast.makeText(this, "Tên không hợp lệ", Toast.LENGTH_SHORT).show(); return; }
-                    pendingFolder = name;
-                    pendingMove.clear();
-                    pendingMove.addAll(selected);
-                    try {
-                        PendingIntent p = MediaStore.createWriteRequest(getContentResolver(), pendingMove);
-                        startIntentSenderForResult(p.getIntentSender(), REQ_MOVE, null, 0, 0, 0);
-                    } catch (android.content.IntentSender.SendIntentException | RuntimeException e) {
-                        Toast.makeText(this, "Không chuyển được, thử chọn ít mục hơn", Toast.LENGTH_LONG).show();
-                    }
+                    startMoveRequest(name);
                 })
                 .setNegativeButton("Hủy", null).show();
+    }
+
+    private void startMoveRequest(String folder) {
+        pendingFolder = folder;
+        pendingMove.clear();
+        pendingMove.addAll(selected);
+        try {
+            PendingIntent p = MediaStore.createWriteRequest(getContentResolver(), pendingMove);
+            startIntentSenderForResult(p.getIntentSender(), REQ_MOVE, null, 0, 0, 0);
+        } catch (android.content.IntentSender.SendIntentException | RuntimeException e) {
+            Toast.makeText(this, "Không chuyển được, thử chọn ít mục hơn", Toast.LENGTH_LONG).show();
+        }
     }
 
     private void performMove() {
