@@ -3,6 +3,7 @@ package vn.anhsach.app;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.Dialog;
 import android.app.PendingIntent;
 import android.content.ContentResolver;
 import android.content.ContentUris;
@@ -56,7 +57,9 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public class MainActivity extends Activity {
-    private static final int REQ_PERM = 1, REQ_TRASH = 2;
+    private static final int REQ_PERM = 1, REQ_TRASH = 2, REQ_MOVE = 3;
+    private final List<Uri> pendingMove = new ArrayList<>();
+    private String pendingFolder = "";
     private static final String OUT_FOLDER = "AnhSach";
     private static final String ALL = "Tất cả ảnh", ALLVID = "Tất cả video", EDITED = "Ảnh từ app chỉnh sửa / AI";
     private static final String[] EDITOR_FOLDERS = {
@@ -84,7 +87,7 @@ public class MainActivity extends Activity {
     private ArrayAdapter<String> folderAdapter;
     private Spinner spinner;
     private TextView status;
-    private Button cleanBtn, trashBtn;
+    private Button cleanBtn, trashBtn, moveBtn;
     private boolean busy;
 
     @Override protected void onCreate(Bundle state) {
@@ -145,6 +148,10 @@ public class MainActivity extends Activity {
             if (!selected.remove(u)) selected.add(u);
             refresh();
         });
+        gv.setOnItemLongClickListener((a, v, i, id) -> {
+            if (!busy) preview(shown.get(i));
+            return true;
+        });
         root.addView(gv, new LinearLayout.LayoutParams(-1, 0, 1));
 
         status = new TextView(this);
@@ -154,8 +161,10 @@ public class MainActivity extends Activity {
         LinearLayout actions = new LinearLayout(this);
         actions.setPadding(dp(8), 0, dp(8), dp(8));
         cleanBtn = button("Làm sạch", v -> clean(new ArrayList<>(selected), true));
+        moveBtn = button("Chuyển thư mục", v -> moveToFolder());
         trashBtn = button("Vào thùng rác", v -> trash(new ArrayList<>(selected)));
         actions.addView(cleanBtn, new LinearLayout.LayoutParams(0, -2, 1));
+        actions.addView(moveBtn, new LinearLayout.LayoutParams(0, -2, 1));
         actions.addView(trashBtn, new LinearLayout.LayoutParams(0, -2, 1));
         root.addView(actions);
         setContentView(root);
@@ -174,6 +183,7 @@ public class MainActivity extends Activity {
         boolean on = !busy && !selected.isEmpty();
         cleanBtn.setEnabled(on);
         trashBtn.setEnabled(on);
+        moveBtn.setEnabled(on);
         if (!busy) {
             status.setText(shown.isEmpty() ? "Không có mục nào để hiển thị"
                     : "Đã chọn " + selected.size() + " / " + shown.size() + " mục");
@@ -546,6 +556,97 @@ public class MainActivity extends Activity {
         startActivity(Intent.createChooser(i, "Chia sẻ tệp sạch"));
     }
 
+    // ------------------------------------------------------------ xem phóng to
+    private void preview(Photo p) {
+        if (p.video) {
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW)
+                        .setDataAndType(p.uri, "video/*")
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
+            } catch (RuntimeException e) {
+                Toast.makeText(this, "Không mở được video", Toast.LENGTH_SHORT).show();
+            }
+            return;
+        }
+        Dialog dlg = new Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+        ZoomImageView iv = new ZoomImageView(this);
+        iv.setBackgroundColor(Color.BLACK);
+        iv.setOnTap(dlg::dismiss);
+        dlg.setContentView(iv);
+        dlg.show();
+        thumbs.execute(() -> {
+            try {
+                Bitmap b = getContentResolver().loadThumbnail(p.uri, new Size(2048, 2048), null);
+                runOnUiThread(() -> iv.setImageBitmap(b));
+            } catch (IOException | RuntimeException e) {
+                runOnUiThread(() -> {
+                    Toast.makeText(this, "Không mở được ảnh", Toast.LENGTH_SHORT).show();
+                    dlg.dismiss();
+                });
+            }
+        });
+    }
+
+    // ------------------------------------------------------------ chuyển thư mục
+    private void moveToFolder() {
+        if (busy || selected.isEmpty()) return;
+        final android.widget.EditText in = new android.widget.EditText(this);
+        in.setHint("Tên thư mục, VD: RiengTu");
+        in.setText("RiengTu");
+        new AlertDialog.Builder(this)
+                .setTitle("Chuyển vào thư mục")
+                .setMessage("Ảnh sẽ vào Pictures/<tên>, video vào Movies/<tên>. "
+                        + "Bản gốc được di chuyển (không tạo thêm bản sao).")
+                .setView(in)
+                .setPositiveButton("Chuyển", (d, w) -> {
+                    String name = in.getText().toString().trim().replaceAll("[\\\\/:*?\"<>|]", "");
+                    if (name.isEmpty()) { Toast.makeText(this, "Tên không hợp lệ", Toast.LENGTH_SHORT).show(); return; }
+                    pendingFolder = name;
+                    pendingMove.clear();
+                    pendingMove.addAll(selected);
+                    try {
+                        PendingIntent p = MediaStore.createWriteRequest(getContentResolver(), pendingMove);
+                        startIntentSenderForResult(p.getIntentSender(), REQ_MOVE, null, 0, 0, 0);
+                    } catch (android.content.IntentSender.SendIntentException | RuntimeException e) {
+                        Toast.makeText(this, "Không chuyển được, thử chọn ít mục hơn", Toast.LENGTH_LONG).show();
+                    }
+                })
+                .setNegativeButton("Hủy", null).show();
+    }
+
+    private void performMove() {
+        if (pendingMove.isEmpty() || pendingFolder.isEmpty()) return;
+        busy = true; refresh();
+        final List<Uri> uris = new ArrayList<>(pendingMove);
+        final String folder = pendingFolder;
+        pendingMove.clear();
+        worker.execute(() -> {
+            int ok = 0, fail = 0;
+            ContentResolver cr = getContentResolver();
+            for (Uri u : uris) {
+                try {
+                    String type = cr.getType(u);
+                    boolean vid = type != null && type.startsWith("video/");
+                    ContentValues v = new ContentValues();
+                    v.put(MediaStore.MediaColumns.RELATIVE_PATH,
+                            (vid ? Environment.DIRECTORY_MOVIES : Environment.DIRECTORY_PICTURES) + "/" + folder);
+                    if (cr.update(u, v, null, null) > 0) ok++; else fail++;
+                } catch (RuntimeException e) { fail++; }
+            }
+            int okF = ok, failF = fail;
+            runOnUiThread(() -> {
+                busy = false;
+                selected.clear();
+                if (canRead()) load(); else refresh();
+                if (isFinishing() || isDestroyed()) return;
+                new AlertDialog.Builder(this).setTitle("Chuyển thư mục")
+                        .setMessage("Đã chuyển " + okF + " mục vào " + folder
+                                + (failF > 0 ? "\n" + failF + " mục không chuyển được." : ""))
+                        .setPositiveButton("OK", null).show();
+            });
+        });
+    }
+
     // ------------------------------------------------------------ dọn ảnh thừa
     private void trash(Collection<Uri> uris) {
         if (uris.isEmpty()) return;
@@ -563,6 +664,9 @@ public class MainActivity extends Activity {
         if (req == REQ_TRASH && res == RESULT_OK) {
             selected.clear();
             load();
+        } else if (req == REQ_MOVE) {
+            if (res == RESULT_OK) performMove();
+            else pendingMove.clear();
         }
     }
 
