@@ -58,7 +58,8 @@ import java.util.concurrent.Executors;
 
 public class MainActivity extends Activity {
     private static final int REQ_PERM = 1, REQ_TRASH = 2, REQ_MOVE = 3;
-    private final List<Uri> pendingMove = new ArrayList<>();
+    private final List<Uri> pendingCopies = new ArrayList<>(); // bản sao app vừa tạo (để rollback nếu huỷ)
+    private final List<Uri> pendingOrigs = new ArrayList<>();  // bản gốc chờ xoá sau khi sao chép
     private String pendingFolder = "";
     private static final String OUT_FOLDER = "AnhSach";
     private static final String ALL = "Tất cả ảnh", ALLVID = "Tất cả video", EDITED = "Ảnh từ app chỉnh sửa / AI";
@@ -624,46 +625,110 @@ public class MainActivity extends Activity {
     }
 
     private void startMoveRequest(String folder) {
+        if (busy || selected.isEmpty()) return;
+        busy = true; refresh();
         pendingFolder = folder;
-        pendingMove.clear();
-        pendingMove.addAll(selected);
+        final List<Uri> uris = new ArrayList<>(selected);
+        worker.execute(() -> {
+            ContentResolver cr = getContentResolver();
+            List<Uri> copies = new ArrayList<>();
+            List<Uri> origs = new ArrayList<>();
+            int fail = 0;
+            for (Uri u : uris) {
+                try {
+                    Uri copy = copyToFolder(cr, u, folder);
+                    copies.add(copy);
+                    origs.add(u);
+                } catch (Exception e) { fail++; }
+            }
+            final int failF = fail;
+            runOnUiThread(() -> {
+                pendingCopies.clear(); pendingCopies.addAll(copies);
+                pendingOrigs.clear(); pendingOrigs.addAll(origs);
+                if (copies.isEmpty()) {
+                    busy = false; refresh();
+                    Toast.makeText(this, "Không chuyển được mục nào", Toast.LENGTH_LONG).show();
+                    return;
+                }
+                // Xin xoá bản gốc để hoàn tất "di chuyển"
+                try {
+                    PendingIntent p = MediaStore.createDeleteRequest(cr, origs);
+                    startIntentSenderForResult(p.getIntentSender(), REQ_MOVE, null, 0, 0, 0);
+                } catch (android.content.IntentSender.SendIntentException | RuntimeException e) {
+                    busy = false; refresh();
+                    Toast.makeText(this, "Đã tạo bản ở thư mục mới, nhưng không xoá được bản gốc.", Toast.LENGTH_LONG).show();
+                }
+                if (failF > 0) Toast.makeText(this, failF + " mục không sao chép được", Toast.LENGTH_SHORT).show();
+            });
+        });
+    }
+
+    /** Sao chép nguyên bản (giữ metadata) sang Pictures/Movies + <folder>. Trả về Uri bản mới. */
+    private Uri copyToFolder(ContentResolver cr, Uri src, String folder) throws IOException {
+        String type = cr.getType(src);
+        boolean vid = type != null && type.startsWith("video/");
+        if (type == null) type = vid ? "video/*" : "image/*";
+        String name = displayName(cr, src, vid);
+        Uri collection = vid ? MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+                : MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
+        ContentValues v = new ContentValues();
+        v.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+        v.put(MediaStore.MediaColumns.MIME_TYPE, type);
+        v.put(MediaStore.MediaColumns.RELATIVE_PATH,
+                (vid ? Environment.DIRECTORY_MOVIES : Environment.DIRECTORY_PICTURES) + "/" + folder);
+        v.put(MediaStore.MediaColumns.IS_PENDING, 1);
+        Uri dst = cr.insert(collection, v);
+        if (dst == null) throw new IOException("Không tạo được tệp đích");
         try {
-            PendingIntent p = MediaStore.createWriteRequest(getContentResolver(), pendingMove);
-            startIntentSenderForResult(p.getIntentSender(), REQ_MOVE, null, 0, 0, 0);
-        } catch (android.content.IntentSender.SendIntentException | RuntimeException e) {
-            Toast.makeText(this, "Không chuyển được, thử chọn ít mục hơn", Toast.LENGTH_LONG).show();
+            Uri from = src;
+            if (MediaStore.AUTHORITY.equals(src.getAuthority())
+                    && granted(Manifest.permission.ACCESS_MEDIA_LOCATION)) {
+                try { from = MediaStore.setRequireOriginal(src); } catch (RuntimeException ignored) {}
+            }
+            try (InputStream in = cr.openInputStream(from);
+                 OutputStream out = cr.openOutputStream(dst)) {
+                if (in == null || out == null) throw new IOException("Không đọc/ghi được");
+                byte[] buf = new byte[1 << 16];
+                int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            }
+            ContentValues fin = new ContentValues();
+            fin.put(MediaStore.MediaColumns.IS_PENDING, 0);
+            cr.update(dst, fin, null, null);
+            return dst;
+        } catch (IOException | RuntimeException e) {
+            try { cr.delete(dst, null, null); } catch (RuntimeException ignored) {}
+            throw e;
         }
     }
 
-    private void performMove() {
-        if (pendingMove.isEmpty() || pendingFolder.isEmpty()) return;
-        busy = true; refresh();
-        final List<Uri> uris = new ArrayList<>(pendingMove);
-        final String folder = pendingFolder;
-        pendingMove.clear();
+    private String displayName(ContentResolver cr, Uri u, boolean vid) {
+        try (Cursor c = cr.query(u, new String[]{MediaStore.MediaColumns.DISPLAY_NAME}, null, null, null)) {
+            if (c != null && c.moveToFirst() && !c.isNull(0)) return c.getString(0);
+        } catch (RuntimeException ignored) {}
+        return (vid ? "VID_" : "IMG_") + System.currentTimeMillis() + (vid ? ".mp4" : ".jpg");
+    }
+
+    private void finishMoveOk() {
+        pendingCopies.clear(); pendingOrigs.clear();
+        busy = false;
+        selected.clear();
+        if (canRead()) load(); else refresh();
+        if (!isFinishing() && !isDestroyed())
+            Toast.makeText(this, "Đã chuyển vào " + pendingFolder, Toast.LENGTH_LONG).show();
+    }
+
+    private void rollbackMove() {
+        // Người dùng huỷ xoá bản gốc -> gỡ các bản sao vừa tạo để không trùng
+        final List<Uri> copies = new ArrayList<>(pendingCopies);
+        pendingCopies.clear(); pendingOrigs.clear();
         worker.execute(() -> {
-            int ok = 0, fail = 0;
             ContentResolver cr = getContentResolver();
-            for (Uri u : uris) {
-                try {
-                    String type = cr.getType(u);
-                    boolean vid = type != null && type.startsWith("video/");
-                    ContentValues v = new ContentValues();
-                    v.put(MediaStore.MediaColumns.RELATIVE_PATH,
-                            (vid ? Environment.DIRECTORY_MOVIES : Environment.DIRECTORY_PICTURES) + "/" + folder);
-                    if (cr.update(u, v, null, null) > 0) ok++; else fail++;
-                } catch (RuntimeException e) { fail++; }
-            }
-            int okF = ok, failF = fail;
+            for (Uri u : copies) { try { cr.delete(u, null, null); } catch (RuntimeException ignored) {} }
             runOnUiThread(() -> {
                 busy = false;
-                selected.clear();
                 if (canRead()) load(); else refresh();
-                if (isFinishing() || isDestroyed()) return;
-                new AlertDialog.Builder(this).setTitle("Chuyển thư mục")
-                        .setMessage("Đã chuyển " + okF + " mục vào " + folder
-                                + (failF > 0 ? "\n" + failF + " mục không chuyển được." : ""))
-                        .setPositiveButton("OK", null).show();
+                Toast.makeText(this, "Đã huỷ chuyển thư mục", Toast.LENGTH_SHORT).show();
             });
         });
     }
@@ -686,8 +751,8 @@ public class MainActivity extends Activity {
             selected.clear();
             load();
         } else if (req == REQ_MOVE) {
-            if (res == RESULT_OK) performMove();
-            else pendingMove.clear();
+            if (res == RESULT_OK) finishMoveOk();
+            else rollbackMove();
         }
     }
 
