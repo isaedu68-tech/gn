@@ -88,7 +88,7 @@ public class MainActivity extends Activity {
     private ArrayAdapter<String> folderAdapter;
     private Spinner spinner;
     private TextView status;
-    private Button cleanBtn, trashBtn, moveBtn;
+    private Button cleanBtn, trashBtn, moveBtn, avatarBtn;
     private boolean busy;
 
     @Override protected void onCreate(Bundle state) {
@@ -135,6 +135,8 @@ public class MainActivity extends Activity {
             else for (Photo p : shown) selected.add(p.uri);
             refresh();
         }), new LinearLayout.LayoutParams(0, -2, 1));
+        avatarBtn = button("Avatar tròn", v -> makeAvatars());
+        tools.addView(avatarBtn, new LinearLayout.LayoutParams(0, -2, 1));
         tools.addView(button("Bộ nhớ đệm app", v -> showCacheHelp()), new LinearLayout.LayoutParams(0, -2, 1));
         root.addView(tools);
 
@@ -185,6 +187,7 @@ public class MainActivity extends Activity {
         cleanBtn.setEnabled(on);
         trashBtn.setEnabled(on);
         moveBtn.setEnabled(on);
+        avatarBtn.setEnabled(on);
         if (!busy) {
             status.setText(shown.isEmpty() ? "Không có mục nào để hiển thị"
                     : "Đã chọn " + selected.size() + " / " + shown.size() + " mục");
@@ -487,6 +490,67 @@ public class MainActivity extends Activity {
             fin.put(MediaStore.Images.Media.IS_PENDING, 0);
             cr.update(u, fin, null, null);
             return u;
+        } catch (IOException | RuntimeException e) {
+            cr.delete(u, null, null);
+            throw e;
+        }
+    }
+
+    // ------------------------------------------------------------ avatar tròn
+    private void makeAvatars() {
+        if (busy || selected.isEmpty()) return;
+        final List<Uri> imgs = new ArrayList<>();
+        ContentResolver cr = getContentResolver();
+        for (Uri u : selected) {
+            String t = cr.getType(u);
+            if (t != null && t.startsWith("image/")) imgs.add(u);
+        }
+        if (imgs.isEmpty()) { Toast.makeText(this, "Hãy chọn ít nhất 1 ảnh (không phải video)", Toast.LENGTH_SHORT).show(); return; }
+        busy = true; refresh();
+        worker.execute(() -> {
+            String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
+            int ok = 0, fail = 0, n = 0;
+            for (Uri u : imgs) {
+                n++;
+                try {
+                    Bitmap src = ImageDecoder.decodeBitmap(ImageDecoder.createSource(cr, u),
+                            (d, i, s) -> d.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE));
+                    byte[] png = AvatarMaker.roundPng(src, 640);
+                    src.recycle();
+                    saveAvatar(cr, png, String.format(Locale.US, "AVA_%s_%03d.png", stamp, n));
+                    ok++;
+                } catch (Exception | OutOfMemoryError e) { fail++; }
+            }
+            final int okF = ok, failF = fail;
+            runOnUiThread(() -> {
+                busy = false;
+                selected.clear();
+                if (canRead()) load(); else refresh();
+                if (isFinishing() || isDestroyed()) return;
+                new AlertDialog.Builder(this).setTitle("Avatar tròn")
+                        .setMessage("Đã tạo " + okF + " ảnh đại diện tròn (PNG nền trong) trong Pictures/" + OUT_FOLDER
+                                + (failF > 0 ? "\n" + failF + " ảnh lỗi." : ""))
+                        .setPositiveButton("OK", null).show();
+            });
+        });
+    }
+
+    private void saveAvatar(ContentResolver cr, byte[] png, String name) throws IOException {
+        ContentValues v = new ContentValues();
+        v.put(MediaStore.Images.Media.DISPLAY_NAME, name);
+        v.put(MediaStore.Images.Media.MIME_TYPE, "image/png");
+        v.put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/" + OUT_FOLDER);
+        v.put(MediaStore.Images.Media.IS_PENDING, 1);
+        Uri u = cr.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v);
+        if (u == null) throw new IOException("Không tạo được tệp");
+        try {
+            try (OutputStream o = cr.openOutputStream(u)) {
+                if (o == null) throw new IOException("Không ghi được tệp");
+                o.write(png);
+            }
+            ContentValues fin = new ContentValues();
+            fin.put(MediaStore.Images.Media.IS_PENDING, 0);
+            cr.update(u, fin, null, null);
         } catch (IOException | RuntimeException e) {
             cr.delete(u, null, null);
             throw e;
