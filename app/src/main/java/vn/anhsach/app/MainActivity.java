@@ -496,7 +496,7 @@ public class MainActivity extends Activity {
         }
     }
 
-    // ------------------------------------------------------------ avatar tròn
+    // ------------------------------------------------------------ avatar tròn (chỉnh zoom/kéo)
     private void makeAvatars() {
         if (busy || selected.isEmpty()) return;
         final List<Uri> imgs = new ArrayList<>();
@@ -507,32 +507,89 @@ public class MainActivity extends Activity {
         }
         if (imgs.isEmpty()) { Toast.makeText(this, "Hãy chọn ít nhất 1 ảnh (không phải video)", Toast.LENGTH_SHORT).show(); return; }
         busy = true; refresh();
+        editAvatarAt(imgs, 0, new int[]{0}, new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date()));
+    }
+
+    private void editAvatarAt(List<Uri> imgs, int index, int[] saved, String stamp) {
+        if (index >= imgs.size()) {
+            busy = false;
+            selected.clear();
+            if (canRead()) load(); else refresh();
+            if (!isFinishing() && !isDestroyed() && saved[0] > 0)
+                Toast.makeText(this, "Đã lưu " + saved[0] + " avatar vào Pictures/" + OUT_FOLDER, Toast.LENGTH_LONG).show();
+            return;
+        }
+        final Uri u = imgs.get(index);
+        final ContentResolver cr = getContentResolver();
         worker.execute(() -> {
-            String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
-            int ok = 0, fail = 0, n = 0;
-            for (Uri u : imgs) {
-                n++;
-                try {
-                    Bitmap src = ImageDecoder.decodeBitmap(ImageDecoder.createSource(cr, u),
-                            (d, i, s) -> d.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE));
-                    byte[] png = AvatarMaker.roundPng(src, 640);
-                    src.recycle();
-                    saveAvatar(cr, png, String.format(Locale.US, "AVA_%s_%03d.png", stamp, n));
-                    ok++;
-                } catch (Exception | OutOfMemoryError e) { fail++; }
-            }
-            final int okF = ok, failF = fail;
+            Bitmap b = null;
+            try {
+                b = ImageDecoder.decodeBitmap(ImageDecoder.createSource(cr, u), (d, info, s) -> {
+                    d.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
+                    int mx = Math.max(info.getSize().getWidth(), info.getSize().getHeight());
+                    if (mx > 2048) d.setTargetSampleSize(Math.max(1, mx / 2048));
+                });
+            } catch (Exception | OutOfMemoryError e) { b = null; }
+            final Bitmap bmp = b;
             runOnUiThread(() -> {
-                busy = false;
-                selected.clear();
-                if (canRead()) load(); else refresh();
-                if (isFinishing() || isDestroyed()) return;
-                new AlertDialog.Builder(this).setTitle("Avatar tròn")
-                        .setMessage("Đã tạo " + okF + " ảnh đại diện tròn (PNG nền trong) trong Pictures/" + OUT_FOLDER
-                                + (failF > 0 ? "\n" + failF + " ảnh lỗi." : ""))
-                        .setPositiveButton("OK", null).show();
+                if (bmp == null) { editAvatarAt(imgs, index + 1, saved, stamp); return; }
+                showAvatarEditor(imgs, index, saved, stamp, bmp);
             });
         });
+    }
+
+    private void showAvatarEditor(List<Uri> imgs, int index, int[] saved, String stamp, Bitmap bmp) {
+        Dialog dlg = new Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackgroundColor(0xFF101010);
+
+        AvatarCropView crop = new AvatarCropView(this);
+        crop.setBitmap(bmp);
+        box.addView(crop, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        TextView hint = new TextView(this);
+        hint.setText("Ảnh " + (index + 1) + "/" + imgs.size() + " · chụm để phóng to, kéo để di chuyển");
+        hint.setTextColor(0xFFCCCCCC);
+        hint.setTextSize(13);
+        hint.setPadding(dp(16), dp(10), dp(16), dp(6));
+        hint.setGravity(Gravity.CENTER);
+        box.addView(hint);
+
+        LinearLayout row = new LinearLayout(this);
+        row.setPadding(dp(8), 0, dp(8), dp(12));
+        Button cancel = button("Đóng", v -> {
+            dlg.dismiss();
+            busy = false;
+            selected.clear();
+            if (canRead()) load(); else refresh();
+        });
+        Button skip = button("Bỏ qua", v -> { dlg.dismiss(); editAvatarAt(imgs, index + 1, saved, stamp); });
+        Button save = button("Lưu avatar", v -> {
+            byte[] png;
+            try { png = crop.exportPng(640); }
+            catch (RuntimeException | OutOfMemoryError e) { Toast.makeText(this, "Lỗi tạo avatar", Toast.LENGTH_SHORT).show(); return; }
+            dlg.dismiss();
+            worker.execute(() -> {
+                boolean ok = true;
+                try { saveAvatar(getContentResolver(), png, String.format(Locale.US, "AVA_%s_%03d.png", stamp, index + 1)); }
+                catch (Exception e) { ok = false; }
+                final boolean okF = ok;
+                runOnUiThread(() -> {
+                    if (okF) saved[0]++;
+                    else Toast.makeText(this, "Không lưu được avatar này", Toast.LENGTH_SHORT).show();
+                    editAvatarAt(imgs, index + 1, saved, stamp);
+                });
+            });
+        });
+        row.addView(cancel, new LinearLayout.LayoutParams(0, -2, 1));
+        row.addView(skip, new LinearLayout.LayoutParams(0, -2, 1));
+        row.addView(save, new LinearLayout.LayoutParams(0, -2, 1.4f));
+        box.addView(row);
+
+        dlg.setContentView(box);
+        dlg.setCancelable(false);
+        dlg.show();
     }
 
     private void saveAvatar(ContentResolver cr, byte[] png, String name) throws IOException {
