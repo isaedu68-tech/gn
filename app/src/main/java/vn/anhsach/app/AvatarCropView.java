@@ -37,13 +37,32 @@ public class AvatarCropView extends View {
         stroke.setStrokeWidth(dp(2));
         scaleDet = new ScaleGestureDetector(c, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
             @Override public boolean onScale(ScaleGestureDetector d) {
-                matrix.postScale(d.getScaleFactor(), d.getScaleFactor(), d.getFocusX(), d.getFocusY());
+                if (bmp == null) return false;
+                float factor = d.getScaleFactor();
+                matrix.getValues(m);
+                float sc = m[Matrix.MSCALE_X];
+                float cover = Math.max((2 * r) / bmp.getWidth(), (2 * r) / bmp.getHeight());
+                float maxSc = cover * 10f;
+                if (sc * factor > maxSc) factor = maxSc / sc;   // chặn phóng quá lớn
+                matrix.postScale(factor, factor, d.getFocusX(), d.getFocusY());
                 clamp(); invalidate(); return true;
             }
         });
         moveDet = new GestureDetector(c, new GestureDetector.SimpleOnGestureListener() {
             @Override public boolean onScroll(MotionEvent e1, MotionEvent e2, float dx, float dy) {
+                // Chỉ kéo khi đúng 1 ngón và không đang chụm, tránh giật khi zoom
+                if (scaleDet.isInProgress() || e2.getPointerCount() > 1) return false;
                 matrix.postTranslate(-dx, -dy); clamp(); invalidate(); return true;
+            }
+            @Override public boolean onDoubleTap(MotionEvent e) {
+                if (bmp == null) return false;
+                // Nhấn đúp: phóng to gấp đôi tại điểm chạm, hoặc về kích thước phủ khung
+                matrix.getValues(m);
+                float sc = m[Matrix.MSCALE_X];
+                float cover = Math.max((2 * r) / bmp.getWidth(), (2 * r) / bmp.getHeight());
+                float factor = sc > cover * 1.8f ? cover / sc : 2f;
+                matrix.postScale(factor, factor, e.getX(), e.getY());
+                clamp(); invalidate(); return true;
             }
         });
     }
