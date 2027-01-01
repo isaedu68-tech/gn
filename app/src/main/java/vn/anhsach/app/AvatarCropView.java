@@ -93,15 +93,22 @@ public class AvatarCropView extends View {
         if (bmp == null) return;
         matrix.getValues(m);
         float sc = m[Matrix.MSCALE_X];
-        float minSc = Math.max((2 * r) / bmp.getWidth(), (2 * r) / bmp.getHeight());
+        // Cho phép thu nhỏ để cả ảnh lọt vào vòng tròn (nhỏ hơn mức "phủ kín")
+        float fit = Math.min((2 * r) / bmp.getWidth(), (2 * r) / bmp.getHeight());
+        float minSc = fit * 0.5f;
         if (sc < minSc) { float f = minSc / sc; matrix.postScale(f, f, cx, cy); }
         RectF rect = new RectF(0, 0, bmp.getWidth(), bmp.getHeight());
         matrix.mapRect(rect);
-        float dx = 0, dy = 0;
-        if (rect.left > cx - r) dx = (cx - r) - rect.left;
+        float dx, dy;
+        // Trục X: nếu ảnh hẹp hơn đường kính -> canh giữa; nếu rộng hơn -> không để lộ mép trong khung
+        if (rect.width() <= 2 * r) dx = cx - rect.centerX();
+        else if (rect.left > cx - r) dx = (cx - r) - rect.left;
         else if (rect.right < cx + r) dx = (cx + r) - rect.right;
-        if (rect.top > cy - r) dy = (cy - r) - rect.top;
+        else dx = 0;
+        if (rect.height() <= 2 * r) dy = cy - rect.centerY();
+        else if (rect.top > cy - r) dy = (cy - r) - rect.top;
         else if (rect.bottom < cy + r) dy = (cy + r) - rect.bottom;
+        else dy = 0;
         matrix.postTranslate(dx, dy);
     }
 
